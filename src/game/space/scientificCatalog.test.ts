@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateProceduralSystem64, encodeAddress64 } from '../expansion/procedural64Engine';
+import { createInitialMcrState, triggerMcrSuperBlast } from '../cosmology/mcrEngine';
 import { buildNasaRealSystems, NASA_REAL_BODY_SPECS, NASA_REAL_SYSTEM_SPECS } from './nasaAstrophysics';
 import { buildDeepSpaceCatalog } from './deepSpaceCatalog';
 import { auditNasaCatalog, MCR_PROCEDURAL_COSMOLOGY_POLICY, NASA_EYES_SIMULATION_METHOD } from './scientificCatalog';
@@ -68,4 +69,15 @@ test('deep-space catalog distinguishes reference objects from synthetic stars', 
   assert.equal(namedGalaxy?.dataProvenance?.validation, 'curated-unverified');
   assert.equal(generated?.dataProvenance?.origin, 'procedural');
   assert.equal(generated?.dataProvenance?.validation, 'deterministic-generated');
+});
+
+test('MCR universes are marked as fictional canon and ternary creation remains event-gated', () => {
+  const initial = createInitialMcrState();
+  assert.equal(initial.universes[initial.activeUniverseId].dataProvenance.origin, 'fictional-mcr');
+  assert.equal(initial.universes[initial.activeUniverseId].dataProvenance.validation, 'design-canon');
+
+  const result = triggerMcrSuperBlast(initial);
+  assert.equal(result.children.length, 3);
+  assert.ok(result.children.every((child) => child.dataProvenance.origin === 'fictional-mcr'));
+  assert.equal(result.nextState.universeOrder.length, 4);
 });
