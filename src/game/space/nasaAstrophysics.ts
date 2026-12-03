@@ -32,6 +32,7 @@ import {
   computeOrbitSummaryMetrics,
 } from './keplerianPhysics';
 import type { SpacecraftState } from './spacecraftSystem';
+import { nasaProvenanceForSystem } from './astronomyProvenance';
 
 export interface NasaSystemSpec {
   id: string;
@@ -933,6 +934,7 @@ export function buildNasaRealSystems(
         galaxyId: galaxyIdentity.id,
         universeId: uIdentity.id,
         universeLayer: 'nasa-real',
+        dataProvenance: nasaProvenanceForSystem(b.systemId),
         cosmicIdentity: nodeIdentity,
         compactCode: formatCompactCosmicCode({
           universeIndex: uNumber,
@@ -989,6 +991,7 @@ export function buildNasaRealSystems(
       id: sysSpec.id,
       galaxyId: galaxyIdentity.id,
       universeLayer: 'nasa-real',
+      dataProvenance: nasaProvenanceForSystem(sysSpec.id),
       cosmicIdentity: sysIdentity,
       seed64: formatSeed64Hex(sysSeed64),
       naifId: sysSpec.naifId,
