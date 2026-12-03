@@ -41,6 +41,6 @@ Este projeto é o motor e laboratório do sistema espacial: cosmologia computaci
 
 ## Verificação
 
-Scripts atualmente declarados no package.json: `npm run lint` e `npm run build`. Não existe script `npm test` declarado no estado inicial auditado. Antes de adicionar testes, escolha runner compatível e documente o comando. CI foi adicionada em `.github/workflows/ci.yml`; run #28 da PR #3 confirmou instalação, 12/12 testes, TypeScript e build verdes. A integração na `main` ainda depende da revisão/merge das PRs.
+Scripts atualmente declarados no package.json: `npm run lint` e `npm run build`. Não existe script `npm test` declarado no estado inicial auditado. Antes de adicionar testes, escolha runner compatível e documente o comando. CI foi adicionada em `.github/workflows/ci.yml`; run #28 da PR #3 confirmou 12/12 testes, TypeScript e build. A branch `feat/nasa-mcr-scientific-catalog` teve 18/18 testes, TypeScript e build aprovados no run #36 (47199307334); PRs continuam aguardando a sequência de integração.
 
 Ao concluir, atualize este arquivo, o quadro, o plano local e os testes/evidências afetados.
