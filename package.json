@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/cosmology/cosmology.test.ts src/game/expansion/expansion.test.ts"
+    "test": "tsx --test src/game/cosmology/cosmology.test.ts src/game/expansion/expansion.test.ts src/game/space/scientificCatalog.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
