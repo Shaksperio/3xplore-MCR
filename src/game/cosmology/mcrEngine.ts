@@ -15,7 +15,8 @@ import {
   type CosmicIdentity,
 } from './cosmologyIdentity';
 import { ProceduralRandom } from './proceduralRandom';
-import type { ResourceId } from '../expansion/contracts';
+import type { AstronomicalDataProvenance, ResourceId } from '../expansion/contracts';
+import { mcrCosmologyProvenance } from '../space/astronomyProvenance';
 
 export type McrCausalPhase =
   | 'axioma-alfa-vigilancia'
@@ -29,6 +30,7 @@ export type McrCausalPhase =
 export type TernaryBranchPolarization = 'alfa-lumen' | 'meta-equilibrio' | 'beta-sombra';
 
 export interface UniverseGenealogyNode {
+  dataProvenance: AstronomicalDataProvenance;
   universeId: string;
   compactCode: string;
   identity: CosmicIdentity;
@@ -96,6 +98,7 @@ export function createInitialMcrState(): McrCosmologyState {
   const rootId = identity.id;
 
   const rootNode: UniverseGenealogyNode = {
+    dataProvenance: mcrCosmologyProvenance(),
     universeId: rootId,
     compactCode: formatCompactCosmicCode({ universeIndex: 1 }),
     identity,
@@ -230,6 +233,7 @@ export function triggerMcrSuperBlast(state: McrCosmologyState): {
     const drift = rng.nextInt(10, 99);
 
     return {
+      dataProvenance: mcrCosmologyProvenance(),
       universeId: identity.id,
       compactCode: formatCompactCosmicCode({ universeIndex: uNumber }),
       identity,
