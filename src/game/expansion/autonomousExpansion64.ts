@@ -32,6 +32,7 @@ import {
   parseSeed64Hex,
   splitMix64,
 } from './procedural64Engine';
+import { proceduralAstronomyProvenance } from '../space/astronomyProvenance';
 
 const ASTRO_KINDS: readonly AutonomousAstroKind[] = [
   'quasar',
@@ -189,6 +190,7 @@ export function stepAutonomousExpansion64(params: {
   const lumFrac = Number((astroMix >> 38n) & 0xffn) / 255;
 
   const generatedAstro: AutonomousAstroRecord = {
+    dataProvenance: proceduralAstronomyProvenance('autonomous-astro-v1'),
     id: `astro64-${astroHex.toLowerCase()}`,
     name: `${astroCfg.prefix}-${astroHex.slice(12, 16)}`,
     kind: astroKind,
