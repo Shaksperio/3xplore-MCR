@@ -23,6 +23,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { CatalogMorphsPanel } from './components/CatalogMorphsPanel';
+import { mcrCosmologyProvenance } from './game/space/astronomyProvenance';
 import { CowilaSocietyPanel } from './components/CowilaSocietyPanel';
 import { FleetPortalPanel } from './components/FleetPortalPanel';
 import { MasterPlanGovernancePanel } from './components/MasterPlanGovernancePanel';
@@ -1329,6 +1330,7 @@ export default function App() {
             const identity = createCosmicIdentity('universe', slot);
             const desc = createCosmicGenerationDescriptor(identity, 'v1');
             targetNode = {
+              dataProvenance: mcrCosmologyProvenance(),
               universeId: identity.id,
               compactCode: code,
               identity,
@@ -1349,6 +1351,11 @@ export default function App() {
             };
           }
         }
+      }
+
+      if (!targetNode) {
+        pushNotice('Não foi possível resolver o universo de destino.', 'warn');
+        return false;
       }
 
       const resolvedUniverseIndex =
