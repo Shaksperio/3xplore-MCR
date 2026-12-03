@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildProceduralSystem64, encodeAddress64 } from '../expansion/procedural64Engine';
+import { generateProceduralSystem64, encodeAddress64 } from '../expansion/procedural64Engine';
 import { buildNasaRealSystems, NASA_REAL_BODY_SPECS, NASA_REAL_SYSTEM_SPECS } from './nasaAstrophysics';
+import { buildDeepSpaceCatalog } from './deepSpaceCatalog';
 import { auditNasaCatalog, MCR_PROCEDURAL_COSMOLOGY_POLICY, NASA_EYES_SIMULATION_METHOD } from './scientificCatalog';
 
 test('NASA-curated records have explicit source provenance and are not marked live-verified', () => {
@@ -31,7 +32,7 @@ test('procedural systems and planets are labeled synthetic and reproducible', ()
     systemIndex: 27,
     bodySlot: 0,
   });
-  const a = buildProceduralSystem64({ seed64 });
+  const a = generateProceduralSystem64({ seed64 });
   const b = buildProceduralSystem64({ seed64 });
 
   assert.equal(a.id, b.id);
@@ -57,4 +58,14 @@ test('NASA Eyes method and MCR universe generation remain separate responsibilit
   assert.ok(NASA_EYES_SIMULATION_METHOD.some((item) => item.includes('ephemerides')));
   assert.match(MCR_PROCEDURAL_COSMOLOGY_POLICY.mcrCosmicEvent, /exactly three child universes/);
   assert.match(MCR_PROCEDURAL_COSMOLOGY_POLICY.scientificBoundary, /not presented as established astrophysics/);
+});
+
+test('deep-space catalog distinguishes reference objects from synthetic stars', () => {
+  const catalog = buildDeepSpaceCatalog('universe-test', 0, 8);
+  const namedGalaxy = catalog.find((item) => item.name.includes('Andrômeda'));
+  const generated = catalog.find((item) => item.id.startsWith('deep-star-'));
+  assert.equal(namedGalaxy?.dataProvenance?.origin, 'observational-catalog');
+  assert.equal(namedGalaxy?.dataProvenance?.validation, 'curated-unverified');
+  assert.equal(generated?.dataProvenance?.origin, 'procedural');
+  assert.equal(generated?.dataProvenance?.validation, 'deterministic-generated');
 });
