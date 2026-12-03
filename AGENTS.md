@@ -31,6 +31,14 @@ Este projeto é o motor e laboratório do sistema espacial: cosmologia computaci
 - Toda tarefa de código deve ter branch, escopo de arquivos, critérios de aceite e testes registrados no quadro.
 - Não fazer merge, publicação ou alterações destrutivas sem autorização e gates do repositório.
 
+## Dados astronômicos e NASA Eyes
+
+- Consulte `docs/NASA-EYES-MCR-METHODOLOGY.md` antes de adicionar dados astronômicos.
+- Separe dados observacionais, cálculos derivados, coordenadas locais de cena, geração procedural e cânone MCR.
+- O link NASA Eyes é um visualizador do Sistema Solar, não um catálogo de galáxias ou universos.
+- Dados estáticos atuais devem permanecer `curated-unverified` até serem conferidos contra NASA/JPL Horizons, NAIF SPICE, NASA Exoplanet Archive ou fonte apropriada.
+- Não chamar bioma, habitabilidade, recursos, coordenadas de cena ou valores de renderização de dados científicos medidos.
+
 ## Verificação
 
 Scripts atualmente declarados no package.json: `npm run lint` e `npm run build`. Não existe script `npm test` declarado no estado inicial auditado. Antes de adicionar testes, escolha runner compatível e documente o comando. CI foi adicionada em `.github/workflows/ci.yml`; run #28 da PR #3 confirmou instalação, 12/12 testes, TypeScript e build verdes. A integração na `main` ainda depende da revisão/merge das PRs.
