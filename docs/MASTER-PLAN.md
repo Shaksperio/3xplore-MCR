@@ -23,10 +23,10 @@ A implementação existente em `src/game/` é a base. Primeiro auditar e testar 
 
 ### Fase B — Auditoria técnica do motor existente
 - [concluído] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
-- [em andamento] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; metodologia registrada em `docs/NASA-EYES-MCR-METHODOLOGY.md` e contrato aplicado aos sistemas/planetas/catálogo profundo.
+- [concluído] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; metodologia registrada em `docs/NASA-EYES-MCR-METHODOLOGY.md` e contrato aplicado a sistemas, planetas, objetos profundos, fenômenos e genealogia MCR (PR #4, aguardando integração).
 - [pendente] Auditar determinismo e estabilidade de IDs/seeds em todos os níveis hierárquicos.
 - [pendente] Auditar geração 64-bit, distribuição e limites numéricos sem presumir que escala de seed equivale a universo materializado.
-- [em andamento] Auditar física Kepleriana e separar dados astronômicos reais de parâmetros ficcionais; catálogo estático classificado como curado não verificado, com auditoria estrutural inicial.
+- [em andamento] Auditar física Kepleriana e separar dados astronômicos reais de parâmetros ficcionais; auditoria estrutural e 18 testes aprovados no run #36; validação individual dos valores e efemérides permanece pendente.
 - [pendente] Auditar terreno, streaming, LOD, custo de memória e compatibilidade móvel.
 - [pendente] Identificar duplicações, contratos incompletos e pontos seguros de integração.
 
