@@ -179,6 +179,7 @@ export interface StarSystemDefinition {
   id: StarSystemId;
   galaxyId: GalaxyId;
   universeLayer?: UniverseLayer;
+  dataProvenance?: AstronomicalDataProvenance;
   cosmicIdentity: CosmicIdentity;
   seed64?: string;
   naifId?: string;
