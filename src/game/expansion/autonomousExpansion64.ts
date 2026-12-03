@@ -3,15 +3,13 @@
  *
  * Opera em marcha automática contínua sem intervenção manual:
  * - Avança um cursor exato de 64 bits (SplitMix64) através de universos, galáxias, setores e sistemas.
- * - Gera continuamente novos Sistemas Estelares (1–6 mundos/luas cada), Astros Profundos
- *   (Quasares, Buracos Negros, Nebulosas, Pulsares e Cinturões) e expansão ternária no Multiverso MCR.
- * - Mantém buffers de fronteira compactos e poda segura de nós inativos para nunca estourar memória ou save.
+ * - Gera continuamente novos Sistemas Estelares (1–6 mundos/luas cada) e Astros Profundos
+ *   (Quasares, Buracos Negros, Nebulosas, Pulsares e Cinturões).
+ * - Não dispara eventos cosmológicos MCR: GTC/Super Blast exige evento explícito e validado fora do tick procedural.
+ * - Mantém buffers de fronteira compactos para limitar memória e tamanho do save.
  */
 
-import {
-  triggerMcrSuperBlast,
-  type McrCosmologyState,
-} from '../cosmology/mcrEngine';
+import type { McrCosmologyState } from '../cosmology/mcrEngine';
 import type {
   AutonomousAstroKind,
   AutonomousAstroRecord,
@@ -107,38 +105,11 @@ export function stepAutonomousExpansion64(params: {
   const rawCursor = parseSeed64Hex(state.cursorSeed64) ?? 0x13a947c200100001n;
   const { value: stepMix, nextState: nextCursor } = splitMix64(rawCursor);
 
-  let nextMcr = mcr;
-  let totalUniversesExpanded = state.totalUniversesExpanded;
-  let expandedUniversesNow = 0;
-
-  // A cada 10 ciclos autônomos, expande o Multiverso MCR com geração ternária de universos
-  if (nextTick % 10 === 0) {
-    const blast = triggerMcrSuperBlast(mcr);
-    nextMcr = blast.nextState;
-    expandedUniversesNow = blast.children.length;
-    totalUniversesExpanded += blast.children.length;
-
-    // Poda segura: preserva universo ativo, universos visitados pelo jogador e os 24 mais recentes
-    if (nextMcr.universeOrder.length > MAX_KEPT_UNIVERSE_NODES) {
-      const protectedIds = new Set<string>([
-        nextMcr.activeUniverseId,
-        ...exploredUniverseIds,
-        ...nextMcr.universeOrder.slice(-22),
-      ]);
-      const prunedOrder = nextMcr.universeOrder.filter((id) => protectedIds.has(id));
-      const prunedMap: McrCosmologyState['universes'] = {};
-      for (const id of prunedOrder) {
-        if (nextMcr.universes[id]) {
-          prunedMap[id] = nextMcr.universes[id];
-        }
-      }
-      nextMcr = {
-        ...nextMcr,
-        universeOrder: prunedOrder,
-        universes: prunedMap,
-      };
-    }
-  }
+  // O tick procedural não executa GTC/Super Blast. A cosmologia só muda por eventos
+  // MCR explícitos, validados e coordenados fora deste expansor de conteúdo.
+  const nextMcr = mcr;
+  const totalUniversesExpanded = state.totalUniversesExpanded;
+  const expandedUniversesNow = 0;
 
   // Avança Galáxia a cada 8 ciclos e Setor Galáctico a cada 4 ciclos
   let currentGalaxyIndex = state.currentGalaxyIndex;
@@ -257,10 +228,7 @@ export function stepAutonomousExpansion64(params: {
   const totalAstrosGenerated = state.totalAstrosGenerated + 1;
   const totalWorldsGenerated = state.totalWorldsGenerated + generatedSystem.planets.length;
 
-  const summary =
-    expandedUniversesNow > 0
-      ? `Multiverso expandido (+${expandedUniversesNow} universos) · ${generatedSystem.name} (${generatedSystem.planets.length} mundos) + ${generatedAstro.name}`
-      : `G${currentGalaxyIndex + 1} · ${generatedSystem.name} (${generatedSystem.planets.length} mundos) · ${generatedAstro.name}`;
+  const summary = `G${currentGalaxyIndex + 1} · ${generatedSystem.name} (${generatedSystem.planets.length} mundos) · ${generatedAstro.name}`;
 
   const nextAutonomous: AutonomousExpansionState = {
     ...state,
