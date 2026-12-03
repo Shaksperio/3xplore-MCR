@@ -5,7 +5,7 @@ Atualizado: 2026-12-03. Branch de documentação: `docs/master-plan-alignment`.
 ## Em andamento
 
 - [S-001] Auditoria técnica e correção da fronteira entre expansão procedural e evento cosmológico — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `src/game/expansion/autonomousExpansion64.ts`, `src/game/expansion/expansion.test.ts` — estado: [em andamento] removido o disparo automático de Super Blast; CI e validação de testes pendentes.
-- [S-002] CI e runner de testes — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `package.json`, `.github/workflows/ci.yml` — estado: [em andamento] script `npm test` e workflow adicionados; primeira execução pendente.
+- [S-002] CI e runner de testes — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `package.json`, `.github/workflows/ci.yml` — estado: [em andamento] script `npm test` e workflow adicionados; primeira CI encontrou conflito preexistente Vite/esbuild, versão alinhada para `esbuild ^0.28.2`; reexecução pendente.
 
 ## Pendentes
 
