@@ -22,14 +22,16 @@ A implementação existente em `src/game/` é a base. Primeiro auditar e testar 
 - [concluído] Runner Node.js `node:test` via `tsx` e script `npm test` executaram 12/12 testes com sucesso no run #28 da PR #3; cobertura adicional continua necessária.
 
 ### Fase B — Auditoria técnica do motor existente
-- [em andamento] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
+- [concluído] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
+- [em andamento] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; metodologia registrada em `docs/NASA-EYES-MCR-METHODOLOGY.md` e contrato aplicado aos sistemas/planetas/catálogo profundo.
 - [pendente] Auditar determinismo e estabilidade de IDs/seeds em todos os níveis hierárquicos.
 - [pendente] Auditar geração 64-bit, distribuição e limites numéricos sem presumir que escala de seed equivale a universo materializado.
-- [pendente] Auditar física Kepleriana e separar dados astronômicos reais de parâmetros ficcionais.
+- [em andamento] Auditar física Kepleriana e separar dados astronômicos reais de parâmetros ficcionais; catálogo estático classificado como curado não verificado, com auditoria estrutural inicial.
 - [pendente] Auditar terreno, streaming, LOD, custo de memória e compatibilidade móvel.
 - [pendente] Identificar duplicações, contratos incompletos e pontos seguros de integração.
 
 ### Fase C — Identidade e geração procedural
+- [em andamento] Registrar proveniência/versionamento dos dados gerados e preservar distinção entre objetos observacionais e sintéticos.
 - [pendente] Fechar contratos versionados de universo → galáxia → sistema → estrela → planeta → lua.
 - [pendente] Garantir reconstrução determinística a partir de identidade, seed e versão.
 - [pendente] Implementar/validar geração hierárquica sob demanda, cache e streaming.
