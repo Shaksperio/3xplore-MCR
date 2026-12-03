@@ -1,0 +1,6 @@
+{
+  "name": "Tomas Vagabundo: No Man's Sky Cosmic Expansion",
+  "description": "Robust No Man's Sky-inspired cosmic expansion architecture and playable 3D sandbox for Tomas Vagabundo (Tomas-Cat), uniting procedural star systems, 16-glyph portals, Analysis Visor scanning, Cowila autonomous society construction, and multi-scale simulation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
