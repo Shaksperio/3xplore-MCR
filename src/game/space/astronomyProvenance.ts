@@ -119,3 +119,19 @@ export function deepSpaceReferenceProvenance(category: string): AstronomicalData
     ],
   };
 }
+
+
+export function mcrCosmologyProvenance(): AstronomicalDataProvenance {
+  return {
+    origin: 'fictional-mcr',
+    sourceId: 'mcr-upgrade-3',
+    sourceUrl: 'https://github.com/Shaksperio/Tomas-Cat/blob/main/docs/MCR%20Upgrade%203.pdf',
+    validation: 'design-canon',
+    coordinateFrame: 'mcr-logical-space',
+    limitations: [
+      'Representa o cânone cosmológico ficcional do jogo, não um catálogo observacional de universos.',
+      'Não constitui validação científica das hipóteses ou equações MCR.',
+      'A geração ternária ocorre apenas no evento explícito Super Blast.',
+    ],
+  };
+}
