@@ -18,8 +18,8 @@ A implementação existente em `src/game/` é a base. Primeiro auditar e testar 
 - [concluído] Criar instruções permanentes para agentes neste repositório.
 - [concluído] Registrar a divisão de responsabilidades e as dependências MCR.
 - [concluído] Criar quadro local de tarefas e contrato de integração.
-- [em andamento] Configurar CI reproduzível para lint, build e testes; workflow adicionado, primeira execução pendente.
-- [em andamento] Runner Node.js `node:test` via `tsx` e script `npm test` adicionados; baseline real depende da primeira execução de CI.
+- [em andamento] Configurar CI reproduzível para lint, build e testes; workflow validado no run #28 da PR #3 (12/12 testes, TypeScript e build verdes); integração na `main` pendente.
+- [concluído] Runner Node.js `node:test` via `tsx` e script `npm test` executaram 12/12 testes com sucesso no run #28 da PR #3; cobertura adicional continua necessária.
 
 ### Fase B — Auditoria técnica do motor existente
 - [em andamento] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
