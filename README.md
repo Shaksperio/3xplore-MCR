@@ -17,7 +17,7 @@ Este repositório já contém implementação em TypeScript/React/Three.js para 
 - `npm run lint`
 - `npm run build`
 
-O script `npm test` usa `tsx --test` para executar os testes de cosmologia e expansão. O workflow `.github/workflows/ci.yml` executa testes, TypeScript e build; consulte a execução real antes de declarar aprovação.
+O script `npm test` usa `tsx --test` para executar os testes de cosmologia e expansão. O workflow `.github/workflows/ci.yml` executa testes, TypeScript e build; run #28 da PR #3 confirmou os 12 testes, TypeScript e build verdes; consulte Actions para o estado integrado na `main`.
 
 ## Estado
 
