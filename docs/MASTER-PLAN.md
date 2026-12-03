@@ -12,6 +12,14 @@ Este documento não substitui o Plano Mestre MCR de Tomas Vagabundo. Ele traduz 
 
 A implementação existente em `src/game/` é a base. Primeiro auditar e testar o que já existe; depois corrigir lacunas e completar contratos. Não reconstruir módulos equivalentes.
 
+## Regra autoral e metodológica
+
+A cosmologia MCR é exclusiva e autoral, criada pelo autor do jogo, e governa o universo ficcional. Não será substituída por modelos cosmológicos externos. O NASA Eyes é referência metodológica de engenharia e produção de simuladores: hierarquia navegável, controle temporal, tracking, trajetórias, camadas, escalas e painéis de inspeção. Estudar/adotar esses métodos não significa importar cosmologia, copiar dados, validar mundos sintéticos ou atribuir ao NASA dados que o simulador não fornece.
+
+Todo conteúdo gerado por seeds/algoritmos é conteúdo procedural do jogo, não descoberta científica. Dados observacionais externos são opcionais e restritos ao escopo real de cada fonte, com proveniência explícita. Ver:
+- [Metodologia NASA Eyes + fronteiras MCR](NASA-EYES-MCR-METHODOLOGY.md)
+- [Extração de metodologia de produção NASA Eyes](NASA-EYES-PRODUCTION-METHOD.md)
+
 ## Fases locais alinhadas ao Plano Mestre
 
 ### Fase A — Governança e baseline
@@ -23,10 +31,10 @@ A implementação existente em `src/game/` é a base. Primeiro auditar e testar 
 
 ### Fase B — Auditoria técnica do motor existente
 - [concluído] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
-- [concluído] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; metodologia registrada em `docs/NASA-EYES-MCR-METHODOLOGY.md` e contrato aplicado a sistemas, planetas, objetos profundos, fenômenos e genealogia MCR (PR #4, aguardando integração).
+- [em andamento] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; contratos e testes foram adicionados na PR #4 (18/18 testes, TypeScript e build no run #47); integração ainda pendente.
 - [pendente] Auditar determinismo e estabilidade de IDs/seeds em todos os níveis hierárquicos.
 - [pendente] Auditar geração 64-bit, distribuição e limites numéricos sem presumir que escala de seed equivale a universo materializado.
-- [em andamento] Auditar física Kepleriana e separar dados astronômicos reais de parâmetros ficcionais; auditoria estrutural e 18 testes aprovados no run #43; validação individual dos valores e efemérides permanece pendente.
+- [em andamento] Auditar física orbital e a hierarquia de referenciais: inspeção inicial encontrou que a geração procedural e o catálogo NASA usam um mesmo conjunto de campos orbitais para corpos marcados como luas; validar se o período, distância, corpo central e massa usados para luas são relativos ao planeta hospedeiro, antes de alterar o algoritmo.
 - [pendente] Auditar terreno, streaming, LOD, custo de memória e compatibilidade móvel.
 - [pendente] Identificar duplicações, contratos incompletos e pontos seguros de integração.
 
