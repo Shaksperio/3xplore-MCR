@@ -4,8 +4,8 @@ Atualizado: 2026-12-03. Branch de documentação: `docs/master-plan-alignment`.
 
 ## Em andamento
 
-- [S-001] Auditoria técnica e correção da fronteira entre expansão procedural e evento cosmológico — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `src/game/expansion/autonomousExpansion64.ts`, `src/game/expansion/expansion.test.ts` — estado: [em andamento] removido o disparo automático de Super Blast; CI e validação de testes pendentes.
-- [S-002] CI e runner de testes — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `package.json`, `.github/workflows/ci.yml` — estado: [em andamento] script `npm test` e workflow adicionados; primeira CI: instalação passou após alinhar `esbuild ^0.28.2`; 11/12 testes passaram e o teste de catálogo estava com contagem antiga (168 vs 172 = 16 nomeados + 156 procedurais); expectativa corrigida na PR #3; segunda execução identificou também comparação entre índices diferentes (171 vs 167), agora corrigida; nova CI pendente.
+- [S-001] Auditoria técnica e correção da fronteira entre expansão procedural e evento cosmológico — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events-v2` — arquivos: `src/game/expansion/autonomousExpansion64.ts`, `src/game/expansion/expansion.test.ts` — estado: [em andamento] removido o disparo automático de Super Blast; CI e validação de testes pendentes.
+- [S-002] CI e runner de testes — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events-v2` — arquivos: `package.json`, `.github/workflows/ci.yml` — estado: [em andamento] script `npm test` e workflow adicionados; primeira CI: instalação passou após alinhar `esbuild ^0.28.2`; 11/12 testes passaram e o teste de catálogo estava com contagem antiga (168 vs 172 = 16 nomeados + 156 procedurais); expectativa corrigida na PR #3; segunda execução identificou também comparação entre índices diferentes (171 vs 167), agora corrigida; nova CI pendente.
 
 ## Pendentes
 
