@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildProceduralSystem64, encodeAddress64 } from '../expansion/procedural64Engine';
+import { buildNasaRealSystems, NASA_REAL_BODY_SPECS, NASA_REAL_SYSTEM_SPECS } from './nasaAstrophysics';
+import { auditNasaCatalog, MCR_PROCEDURAL_COSMOLOGY_POLICY, NASA_EYES_SIMULATION_METHOD } from './scientificCatalog';
+
+test('NASA-curated records have explicit source provenance and are not marked live-verified', () => {
+  const { systems, planets } = buildNasaRealSystems();
+  assert.equal(systems.length, NASA_REAL_SYSTEM_SPECS.length);
+  assert.equal(planets.length, NASA_REAL_BODY_SPECS.length);
+
+  for (const system of systems) {
+    assert.equal(system.dataProvenance?.origin, 'observational-catalog');
+    assert.equal(system.dataProvenance?.validation, 'curated-unverified');
+    assert.equal(system.dataProvenance?.coordinateFrame, 'visualization-local');
+  }
+
+  for (const planet of planets) {
+    assert.equal(planet.dataProvenance?.origin, 'observational-catalog');
+    assert.equal(planet.dataProvenance?.validation, 'curated-unverified');
+    assert.ok(planet.dataProvenance?.limitations.some((item) => item.includes('gameplay')));
+  }
+});
+
+test('procedural systems and planets are labeled synthetic and reproducible', () => {
+  const seed64 = encodeAddress64({
+    galaxyIndex: 4,
+    voxelX: 12,
+    voxelY: -3,
+    voxelZ: 8,
+    systemIndex: 27,
+    bodySlot: 0,
+  });
+  const a = buildProceduralSystem64({ seed64 });
+  const b = buildProceduralSystem64({ seed64 });
+
+  assert.equal(a.id, b.id);
+  assert.equal(a.seed64, b.seed64);
+  assert.equal(a.dataProvenance?.origin, 'procedural');
+  assert.equal(a.dataProvenance?.validation, 'deterministic-generated');
+  assert.ok(a.planets.length >= 1 && a.planets.length <= 6);
+  for (const planet of a.planets) {
+    assert.equal(planet.dataProvenance?.origin, 'procedural');
+    assert.equal(planet.dataProvenance?.sourceId, '3xplore-mcr-generator-v1');
+  }
+});
+
+test('NASA catalog passes structural checks while retaining unverified scientific warnings', () => {
+  const audit = auditNasaCatalog();
+  assert.equal(audit.systemsChecked, NASA_REAL_SYSTEM_SPECS.length);
+  assert.equal(audit.bodiesChecked, NASA_REAL_BODY_SPECS.length);
+  assert.deepEqual(audit.errors, []);
+  assert.ok(Array.isArray(audit.warnings));
+});
+
+test('NASA Eyes method and MCR universe generation remain separate responsibilities', () => {
+  assert.ok(NASA_EYES_SIMULATION_METHOD.some((item) => item.includes('ephemerides')));
+  assert.match(MCR_PROCEDURAL_COSMOLOGY_POLICY.mcrCosmicEvent, /exactly three child universes/);
+  assert.match(MCR_PROCEDURAL_COSMOLOGY_POLICY.scientificBoundary, /not presented as established astrophysics/);
+});
