@@ -419,7 +419,12 @@ test('deep space catalog deterministically charts 172 named galaxies, nebulae an
 
   const satGalaxies = catalogA.filter((item) => item.category === 'Galáxia Satélite');
   assert.equal(satGalaxies.length, 1);
-  assert.ok(satGalaxies.some((g) => g.name.includes('Andrômeda')));
+  assert.ok(satGalaxies.some((g) => g.name.includes('Magalhães')));
+  const independentGalaxies = catalogA.filter((item) => item.category === 'Galáxia');
+  assert.equal(independentGalaxies.length, 3);
+  assert.ok(independentGalaxies.some((g) => g.name.includes('Andrômeda')));
+  assert.ok(independentGalaxies.some((g) => g.name.includes('Triângulo')));
+  assert.ok(independentGalaxies.some((g) => g.name.includes('Messier 87')));
 
   const targetStar = catalogA[20];
   const origin = { x: 0, y: 10, z: 40 };
