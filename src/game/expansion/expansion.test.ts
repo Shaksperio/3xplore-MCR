@@ -274,7 +274,7 @@ test('NASA real layer models Solar System, TRAPPIST-1 and Proxima Centauri with 
   assert.equal(exoPlan.isInterstellar, true);
 });
 
-test('autonomous 64-bit engine continuously expands multiverse, universes, galaxies, astros, systems and worlds with bounded save footprint', () => {
+test('autonomous 64-bit engine expands galaxies, astros, systems and worlds without triggering unvalidated MCR universe events', () => {
   const baseCatalog = buildProceduralUniverse();
   let mcr = createInitialMcrState();
   let autoState = createInitialAutonomousExpansionState();
@@ -306,8 +306,10 @@ test('autonomous 64-bit engine continuously expands multiverse, universes, galax
   assert.equal(autoState.totalAstrosGenerated, 35);
   assert.ok(autoState.totalWorldsGenerated >= 35);
   assert.ok(autoState.totalGalaxiesCharted >= 5);
-  assert.ok(autoState.totalUniversesExpanded >= 10);
-  assert.ok(mcr.universeOrder.length <= 28);
+  assert.equal(autoState.totalUniversesExpanded, 1);
+  assert.equal(mcr.universeOrder.length, 1);
+  assert.equal(autoState.totalUniversesExpanded, mcr.universeOrder.length);
+  assert.equal(mcr.universeOrder.length, 1);
   assert.ok(autoState.recentFrontier.length <= 8);
   assert.ok(autoState.recentAstros.length <= 12);
   assert.ok(societies[p0.id].tick > initialSocTick);
