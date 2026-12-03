@@ -54,7 +54,6 @@ const ASTRO_CONFIG: Record<
 
 const MAX_FRONTIER_SYSTEMS = 8;
 const MAX_RECENT_ASTROS = 12;
-const MAX_KEPT_UNIVERSE_NODES = 28;
 
 export function createInitialAutonomousExpansionState(): AutonomousExpansionState {
   return {
@@ -96,7 +95,6 @@ export function stepAutonomousExpansion64(params: {
     mcr,
     societiesByWorld,
     knownPlanets,
-    exploredUniverseIds,
     activeWorldId,
     now = Date.now(),
   } = params;
@@ -108,8 +106,6 @@ export function stepAutonomousExpansion64(params: {
   // O tick procedural não executa GTC/Super Blast. A cosmologia só muda por eventos
   // MCR explícitos, validados e coordenados fora deste expansor de conteúdo.
   const nextMcr = mcr;
-  const totalUniversesExpanded = state.totalUniversesExpanded;
-  const expandedUniversesNow = 0;
 
   // Avança Galáxia a cada 8 ciclos e Setor Galáctico a cada 4 ciclos
   let currentGalaxyIndex = state.currentGalaxyIndex;
@@ -234,7 +230,7 @@ export function stepAutonomousExpansion64(params: {
     ...state,
     cursorSeed64: formatSeed64Hex(nextCursor),
     tickCount: nextTick,
-    totalUniversesExpanded,
+    totalUniversesExpanded: state.totalUniversesExpanded,
     totalGalaxiesCharted,
     totalSystemsGenerated,
     totalAstrosGenerated,
@@ -252,6 +248,6 @@ export function stepAutonomousExpansion64(params: {
     nextSocietiesByWorld,
     generatedSystem,
     generatedAstro,
-    expandedUniversesNow,
+    expandedUniversesNow: 0,
   };
 }
