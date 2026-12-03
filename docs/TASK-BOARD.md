@@ -4,7 +4,8 @@ Atualizado: 2026-12-03. Branch de documentação: `docs/master-plan-alignment`.
 
 ## Em andamento
 
-- [S-001] Auditoria técnica do motor espacial existente — dono: ChatGPT/Codex — branch: a definir após baseline — arquivos: `src/game/cosmology/**`, `src/game/expansion/**`, `src/game/space/**`, `src/game/planets/**`, `src/game/saves/**`, `src/game/rendering/**` — estado: inventário inicial realizado; revisão de contratos, determinismo e testes pendente.
+- [S-001] Auditoria técnica e correção da fronteira entre expansão procedural e evento cosmológico — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `src/game/expansion/autonomousExpansion64.ts`, `src/game/expansion/expansion.test.ts` — estado: [em andamento] removido o disparo automático de Super Blast; CI e validação de testes pendentes.
+- [S-002] CI e runner de testes — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events` — arquivos: `package.json`, `.github/workflows/ci.yml` — estado: [em andamento] script `npm test` e workflow adicionados; primeira execução pendente.
 
 ## Pendentes
 
