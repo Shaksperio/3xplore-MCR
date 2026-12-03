@@ -22,3 +22,7 @@ O script `npm test` usa `tsx --test` para executar os testes de cosmologia e exp
 ## Estado
 
 A presença de módulos não equivale a validação completa. Consulte sempre o quadro e as execuções do GitHub Actions antes de considerar uma fase concluída.
+
+## Metodologia científica e catálogo espacial
+
+Consulte [docs/NASA-EYES-MCR-METHODOLOGY.md](docs/NASA-EYES-MCR-METHODOLOGY.md) antes de ampliar catálogos astronômicos. O motor diferencia dados observacionais NASA/JPL, referências extragalácticas, parâmetros derivados, objetos procedurais e cosmologia ficcional MCR. Dados estáticos não são considerados verificados ou sincronizados ao vivo sem evidência de fonte e época.
