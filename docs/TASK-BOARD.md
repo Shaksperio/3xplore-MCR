@@ -1,0 +1,21 @@
+# Quadro de tarefas — 3xplore-MCR
+
+Atualizado: 2026-12-03. Branch de documentação: `docs/master-plan-alignment`.
+
+## Em andamento
+
+- [S-001] Auditoria técnica do motor espacial existente — dono: ChatGPT/Codex — branch: a definir após baseline — arquivos: `src/game/cosmology/**`, `src/game/expansion/**`, `src/game/space/**`, `src/game/planets/**`, `src/game/saves/**`, `src/game/rendering/**` — estado: inventário inicial realizado; revisão de contratos, determinismo e testes pendente.
+
+## Pendentes
+
+- [S-002] Adicionar CI e runner de testes sem alterar comportamento de runtime.
+- [S-003] Auditar determinismo/identidade e reconstrução hierárquica.
+- [S-004] Auditar física orbital e proveniência dos dados astrofísicos.
+- [S-005] Auditar geração planetária, terreno, desempenho e streaming.
+- [S-006] Definir contratos de integração com Tomas-Cat sem duplicar Cowila ou save.
+- [S-007] Implementar/validar geração sob demanda, cache e LOD após auditoria.
+- [S-008] Formalizar GTC/BBT e geometria multiversal somente após resolução das pendências MCR.
+
+## Regras
+
+Antes de assumir uma tarefa, conferir branches/PRs e registrar dono, branch e reserva de arquivos. Uma tarefa não libera arquivos reservados por outra pessoa. Atualizar estado e evidência após cada entrega.
