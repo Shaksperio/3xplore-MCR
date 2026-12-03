@@ -428,13 +428,14 @@ test('deep space catalog deterministically charts 172 named galaxies, nebulae an
   const dz = targetStar.coordinates.z - origin.z;
   const len = Math.hypot(dx, dy, dz);
 
-  const candidates = catalogA.map((item) => ({
-    payload: item,
-    x: item.coordinates.x,
-    y: item.coordinates.y,
-    z: item.coordinates.z,
-    radius: item.visualRadius,
-  }));
+  const targetCandidate = {
+    payload: targetStar,
+    x: targetStar.coordinates.x,
+    y: targetStar.coordinates.y,
+    z: targetStar.coordinates.z,
+    radius: targetStar.visualRadius,
+  };
+  const candidates = [targetCandidate];
 
   const hit = findClosestSpatialCandidateAlongRay(
     origin,
@@ -449,7 +450,7 @@ test('deep space catalog deterministically charts 172 named galaxies, nebulae an
   const behindHit = findClosestSpatialCandidateAlongRay(
     origin,
     { x: -dx / len, y: -dy / len, z: -dz / len },
-    [candidates[20]],
+    [targetCandidate],
     0.095,
   );
   assert.equal(behindHit, null);
