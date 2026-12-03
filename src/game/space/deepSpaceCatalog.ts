@@ -4,6 +4,7 @@ import {
   formatSeed64Hex,
   mixUint64,
 } from '../expansion/procedural64Engine';
+import { deepSpaceReferenceProvenance, proceduralAstronomyProvenance } from './astronomyProvenance';
 
 const NAMED_DEEP_STARS: ReadonlyArray<{
   name: string;
@@ -78,7 +79,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 5.2,
   },
   {
-    name: 'Nebulosa Carina-Austral',
+    name: 'Nebulosa da Carina (NGC 3372)',
     category: 'Nebulosa Profunda',
     spectralClass: 'O2 · Berçário Estelar',
     x: -72,
@@ -90,7 +91,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 6.8,
   },
   {
-    name: 'Supergigante Betelgeuse-Prime',
+    name: 'Betelgeuse (Alpha Orionis)',
     category: 'Supergigante',
     spectralClass: 'M1-M2 Ia · Supergigante Vermelha',
     x: 64,
@@ -102,7 +103,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 2.2,
   },
   {
-    name: 'Estrela Vega-Alfa',
+    name: 'Vega (Alpha Lyrae)',
     category: 'Estrela Distante',
     spectralClass: 'A0 Va · Azul-Branca',
     x: -22,
@@ -114,7 +115,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 1.5,
   },
   {
-    name: 'Estrela Rigel-Suprema',
+    name: 'Rigel (Beta Orionis)',
     category: 'Supergigante',
     spectralClass: 'B8 Ia · Supergigante Azul',
     x: 78,
@@ -126,7 +127,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 2.1,
   },
   {
-    name: 'Gigante Antares-VII',
+    name: 'Antares (Alpha Scorpii)',
     category: 'Supergigante',
     spectralClass: 'M1.5 Iab · Supergigante',
     x: -44,
@@ -138,7 +139,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 2.0,
   },
   {
-    name: 'Estrela Sirius-Orionis',
+    name: 'Sirius (Alpha Canis Majoris)',
     category: 'Estrela Distante',
     spectralClass: 'A1 V · Binária Brilhante',
     x: 18,
@@ -174,7 +175,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 6.4,
   },
   {
-    name: 'Galáxia M87* (Jato Relativístico EHT)',
+    name: 'Galáxia Messier 87 (M87)',
     category: 'Galáxia Satélite',
     spectralClass: 'E0p · Supermassivo 6,5B M☉',
     x: -245,
@@ -188,7 +189,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
   {
     name: 'Campo Profundo SMACS 0723 (JWST)',
     category: 'Campo Profundo JWST',
-    spectralClass: 'Lente Gravitacional z = 8,5',
+    spectralClass: 'Aglomerado-lente; galáxias de fundo até z ≈ 8,5',
     x: 245,
     y: -48,
     z: 190,
@@ -244,6 +245,7 @@ export function buildDeepSpaceCatalog(
     });
     return {
       id: `deep-named-${galaxyIndex}-${idx}`,
+      dataProvenance: deepSpaceReferenceProvenance(item.category),
       name: item.name,
       category: item.category,
       spectralClass: item.spectralClass,
@@ -294,6 +296,7 @@ export function buildDeepSpaceCatalog(
 
     items.push({
       id: `deep-star-${galaxyIndex}-${i}`,
+      dataProvenance: proceduralAstronomyProvenance('deep-space-v1'),
       name: `${prefix}-${sectorNum}`,
       category,
       spectralClass: spec.label,
