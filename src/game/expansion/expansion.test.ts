@@ -309,7 +309,6 @@ test('autonomous 64-bit engine expands galaxies, astros, systems and worlds with
   assert.equal(autoState.totalUniversesExpanded, 1);
   assert.equal(mcr.universeOrder.length, 1);
   assert.equal(autoState.totalUniversesExpanded, mcr.universeOrder.length);
-  assert.equal(mcr.universeOrder.length, 1);
   assert.ok(autoState.recentFrontier.length <= 8);
   assert.ok(autoState.recentAstros.length <= 12);
   assert.ok(societies[p0.id].tick > initialSocTick);
