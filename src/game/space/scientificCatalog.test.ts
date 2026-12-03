@@ -33,7 +33,7 @@ test('procedural systems and planets are labeled synthetic and reproducible', ()
     bodySlot: 0,
   });
   const a = generateProceduralSystem64({ seed64 });
-  const b = buildProceduralSystem64({ seed64 });
+  const b = generateProceduralSystem64({ seed64 });
 
   assert.equal(a.id, b.id);
   assert.equal(a.seed64, b.seed64);
