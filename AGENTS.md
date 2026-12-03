@@ -33,6 +33,6 @@ Este projeto é o motor e laboratório do sistema espacial: cosmologia computaci
 
 ## Verificação
 
-Scripts atualmente declarados no package.json: `npm run lint` e `npm run build`. Não existe script `npm test` declarado no estado inicial auditado. Antes de adicionar testes, escolha runner compatível e documente o comando. CI foi adicionada em `.github/workflows/ci.yml`; sua primeira execução verde ainda precisa ser verificada.
+Scripts atualmente declarados no package.json: `npm run lint` e `npm run build`. Não existe script `npm test` declarado no estado inicial auditado. Antes de adicionar testes, escolha runner compatível e documente o comando. CI foi adicionada em `.github/workflows/ci.yml`; run #28 da PR #3 confirmou instalação, 12/12 testes, TypeScript e build verdes. A integração na `main` ainda depende da revisão/merge das PRs.
 
 Ao concluir, atualize este arquivo, o quadro, o plano local e os testes/evidências afetados.
