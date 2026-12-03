@@ -410,12 +410,12 @@ test('quantum coordinates format and parse cross-universe, galaxy, system, plane
   assert.equal(parsedHex.seed64, parsedCross.seed64);
 });
 
-test('deep space catalog deterministically charts 168 named galaxies, nebulae and field stars with ray-cone zoom seek', () => {
+test('deep space catalog deterministically charts 172 named galaxies, nebulae and field stars with ray-cone zoom seek', () => {
   const catalogA = buildDeepSpaceCatalog('univ-root', 0, 156);
   const catalogB = buildDeepSpaceCatalog('univ-root', 0, 156);
-  assert.equal(catalogA.length, 168);
+  assert.equal(catalogA.length, 172);
   assert.equal(catalogA[0].seed64, catalogB[0].seed64);
-  assert.equal(catalogA[167].seed64, catalogB[167].seed64);
+  assert.equal(catalogA[171].seed64, catalogB[167].seed64);
 
   const satGalaxies = catalogA.filter((item) => item.category === 'Galáxia Satélite');
   assert.equal(satGalaxies.length, 3);
