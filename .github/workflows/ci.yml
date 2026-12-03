@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, docs/master-plan-alignment]
   push:
-    branches: [main]
+    branches: [main, feat/nasa-mcr-scientific-catalog]
   workflow_dispatch:
 
 permissions:
