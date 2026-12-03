@@ -2,7 +2,7 @@ name: Spatial Engine CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, docs/master-plan-alignment]
   push:
     branches: [main]
   workflow_dispatch:
