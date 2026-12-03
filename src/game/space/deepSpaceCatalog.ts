@@ -19,8 +19,8 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
   visualRadius: number;
 }> = [
   {
-    name: 'Galáxia Espiral Andrômeda-M31',
-    category: 'Galáxia Satélite',
+    name: 'Galáxia de Andrômeda (M31)',
+    category: 'Galáxia',
     spectralClass: 'SA(s)b · Espiral Gigante',
     x: 185,
     y: 34,
@@ -43,8 +43,8 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
     visualRadius: 13,
   },
   {
-    name: 'Galáxia Triângulo-M33',
-    category: 'Galáxia Satélite',
+    name: 'Galáxia do Triângulo (M33)',
+    category: 'Galáxia',
     spectralClass: 'SA(s)cd · Espiral',
     x: 92,
     y: -42,
@@ -176,7 +176,7 @@ const NAMED_DEEP_STARS: ReadonlyArray<{
   },
   {
     name: 'Galáxia Messier 87 (M87)',
-    category: 'Galáxia Satélite',
+    category: 'Galáxia',
     spectralClass: 'E0p · Supermassivo 6,5B M☉',
     x: -245,
     y: 52,
