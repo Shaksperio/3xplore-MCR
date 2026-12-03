@@ -26,20 +26,20 @@ Todo conteúdo gerado por seeds/algoritmos é conteúdo procedural do jogo, não
 - [concluído] Criar instruções permanentes para agentes neste repositório.
 - [concluído] Registrar a divisão de responsabilidades e as dependências MCR.
 - [concluído] Criar quadro local de tarefas e contrato de integração.
-- [em andamento] Configurar CI reproduzível para lint, build e testes; workflow validado no run #28 da PR #3 (12/12 testes, TypeScript e build verdes); integração na `main` pendente.
+- [pausado] Configurar CI reproduzível para lint, build e testes; workflow validado no run #28 da PR #3 (12/12 testes, TypeScript e build verdes); integração na `main` pendente. Retomar após estudo MCR.
 - [concluído] Runner Node.js `node:test` via `tsx` e script `npm test` executaram 12/12 testes com sucesso no run #28 da PR #3; cobertura adicional continua necessária.
 
 ### Fase B — Auditoria técnica do motor existente
 - [concluído] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
-- [em andamento] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; contratos e testes foram adicionados na PR #4 (18/18 testes, TypeScript e build no run #47); integração ainda pendente.
+- [pausado] Separar proveniência observacional, dados derivados, coordenadas visuais e parâmetros de gameplay; contratos e testes foram adicionados na PR #4 (18/18 testes, TypeScript e build no run #47); integração ainda pendente.
 - [pendente] Auditar determinismo e estabilidade de IDs/seeds em todos os níveis hierárquicos.
 - [pendente] Auditar geração 64-bit, distribuição e limites numéricos sem presumir que escala de seed equivale a universo materializado.
-- [em andamento] Auditar física orbital e a hierarquia de referenciais: inspeção inicial encontrou que a geração procedural e o catálogo NASA usam um mesmo conjunto de campos orbitais para corpos marcados como luas; validar se o período, distância, corpo central e massa usados para luas são relativos ao planeta hospedeiro, antes de alterar o algoritmo.
+- [pausado] Auditar física orbital e a hierarquia de referenciais: inspeção inicial encontrou que a geração procedural e o catálogo legado usam um mesmo conjunto de campos orbitais para corpos marcados como luas; validar corpo central e referencial antes de alterar o algoritmo.
 - [pendente] Auditar terreno, streaming, LOD, custo de memória e compatibilidade móvel.
 - [pendente] Identificar duplicações, contratos incompletos e pontos seguros de integração.
 
 ### Fase C — Identidade e geração procedural
-- [em andamento] Registrar proveniência/versionamento dos dados gerados e preservar distinção entre objetos observacionais e sintéticos.
+- [pausado] Registrar proveniência/versionamento dos dados gerados e preservar distinção entre objetos observacionais e sintéticos.
 - [pendente] Fechar contratos versionados de universo → galáxia → sistema → estrela → planeta → lua.
 - [pendente] Garantir reconstrução determinística a partir de identidade, seed e versão.
 - [pendente] Implementar/validar geração hierárquica sob demanda, cache e streaming.
@@ -62,6 +62,12 @@ Todo conteúdo gerado por seeds/algoritmos é conteúdo procedural do jogo, não
 - [pendente] CI verde com evidência por SHA.
 - [pendente] Benchmarks desktop e Android, incluindo dispositivo de capacidade limitada.
 - [pendente] Streaming, LOD, cache, recuperação e compatibilidade de versões.
+
+## Pausa de execução — 2026-12-03
+
+Todas as tarefas do motor espacial que estavam em andamento foram pausadas a pedido do autor. Nenhum trabalho de implementação, auditoria orbital, integração ou revisão de viewport deve prosseguir durante a etapa de estudo MCR. As branches e PRs permanecem preservadas e abertas.
+
+A retomada deve ocorrer exatamente a partir do quadro `docs/TASK-BOARD.md`, sem refazer trabalho concluído e sem presumir que CI verde equivale a merge.
 
 ## Regras de status
 
