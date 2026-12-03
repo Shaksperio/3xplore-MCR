@@ -1,11 +1,11 @@
 /**
- * Camada Real NASA Eyes on the Solar System & Física Orbital / Missão Espacial:
- * - Dados astronômicos reais do Sistema Solar (Sol, Mercúrio, Vênus, Terra, Lua Artemis, Marte,
- *   1 Ceres, Júpiter, Europa, Saturno, Titã, Urano, Netuno e Plutão) + sondas ativas da NASA
- *   (Parker Solar Probe, JWST, Juno, Europa Clipper, Lucy, Psyche, Voyager 1/2, New Horizons)
- *   e sistemas de exoplanetas catalogados pela NASA (TRAPPIST-1 e Próxima Centauri).
- * - Elementos Keplerianos J2000.0 (a, e, i, Ω, ω, M0), IDs NAIF/SPICE, Equação Vis-Viva,
- *   Equação de foguete de Tsiolkovsky, balanço solar e latência DSN.
+ * Catálogo astronômico estático de referência NASA/JPL e exoplanetas.
+ * Os registros são curados e marcados como não verificados até serem comparados individualmente
+ * com Horizons/NAIF ou NASA Exoplanet Archive. Esta implementação não consulta NASA Eyes ao vivo.
+ *
+ * Contém corpos do Sistema Solar, sondas e sistemas extrasolares, com elementos orbitais legados,
+ * IDs de catálogo, cálculos Kepler/Vis-Viva, estimativas de missão e parâmetros de gameplay.
+ * Coordenadas de cena, biomas, recursos e habitabilidade não são observações astronômicas.
  */
 
 import {
@@ -132,7 +132,7 @@ export const NASA_REAL_BODY_SPECS: readonly NasaBodySpec[] = [
     name: 'Mercúrio',
     subtitle: 'Planeta Interior · 0,39 UA · Excentricidade 0,206',
     description:
-      'Planeta mais próximo do Sol no simulador NASA Eyes: órbita fortemente elíptica (e = 0,2056) e superfície rica em silicatos e ferro mapeada pela MESSENGER.',
+      'Planeta mais próximo do Sol: órbita fortemente elíptica (e = 0,2056) e superfície rica em silicatos e ferro mapeada pela MESSENGER.',
     nasaMissionTag: 'NASA MESSENGER · ESA/JAXA BepiColombo',
     worldClass: 'Rochoso',
     biome: 'obsidian-forge',
