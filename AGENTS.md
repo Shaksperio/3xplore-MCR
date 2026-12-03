@@ -19,6 +19,10 @@ Este projeto é o motor e laboratório do sistema espacial: cosmologia computaci
 - **Tomas-Cat:** jogo, experiência jogável, personagens, narrativa e integração com o motor espacial.
 - Não criar uma segunda Cowila, um segundo orquestrador ou runtimes paralelos de agentes neste repositório.
 
+## Estado de execução — pausa registrada em 2026-12-03
+
+Por decisão explícita do autor, todas as tarefas de implementação/auditoria do motor espacial que estavam em andamento foram pausadas para priorizar o estudo das fontes originais MCR, a compreensão das equações e a definição de como traduzi-las corretamente em regras do motor procedural. Não retomar essas tarefas até nova orientação explícita do autor. Preservar branches e PRs abertas; pausa não significa fechar, descartar, mesclar ou reverter trabalho. O ponto de retomada e o status individual estão registrados em `docs/TASK-BOARD.md` e `docs/MASTER-PLAN.md`.
+
 ## Regras obrigatórias
 
 - Inspecione código, testes, branches e PRs antes de implementar. Preserve módulos existentes e amplie por contratos pequenos.
