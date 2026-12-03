@@ -11,7 +11,7 @@
  * - Calcula Zona Habitável Estelar (Kopparapu et al.) e equilíbrio radiativo planetário.
  */
 
-import type { KeplerianElements } from './contracts';
+import type { KeplerianElements } from '../expansion/contracts';
 
 /** Timestamp Unix (ms) da Época padrão J2000.0 (1 de janeiro de 2000, 12:00:00 UTC). */
 export const J2000_EPOCH_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
