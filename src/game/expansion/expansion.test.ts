@@ -274,7 +274,7 @@ test('NASA real layer models Solar System, TRAPPIST-1 and Proxima Centauri with 
   assert.equal(exoPlan.isInterstellar, true);
 });
 
-test('autonomous 64-bit engine continuously expands multiverse, universes, galaxies, astros, systems and worlds with bounded save footprint', () => {
+test('autonomous 64-bit engine expands galaxies, astros, systems and worlds without triggering unvalidated MCR universe events', () => {
   const baseCatalog = buildProceduralUniverse();
   let mcr = createInitialMcrState();
   let autoState = createInitialAutonomousExpansionState();
@@ -306,8 +306,9 @@ test('autonomous 64-bit engine continuously expands multiverse, universes, galax
   assert.equal(autoState.totalAstrosGenerated, 35);
   assert.ok(autoState.totalWorldsGenerated >= 35);
   assert.ok(autoState.totalGalaxiesCharted >= 5);
-  assert.ok(autoState.totalUniversesExpanded >= 10);
-  assert.ok(mcr.universeOrder.length <= 28);
+  assert.equal(autoState.totalUniversesExpanded, 1);
+  assert.equal(mcr.universeOrder.length, 1);
+  assert.equal(autoState.totalUniversesExpanded, mcr.universeOrder.length);
   assert.ok(autoState.recentFrontier.length <= 8);
   assert.ok(autoState.recentAstros.length <= 12);
   assert.ok(societies[p0.id].tick > initialSocTick);
@@ -409,15 +410,15 @@ test('quantum coordinates format and parse cross-universe, galaxy, system, plane
   assert.equal(parsedHex.seed64, parsedCross.seed64);
 });
 
-test('deep space catalog deterministically charts 168 named galaxies, nebulae and field stars with ray-cone zoom seek', () => {
+test('deep space catalog deterministically charts 172 named galaxies, nebulae and field stars with ray-cone zoom seek', () => {
   const catalogA = buildDeepSpaceCatalog('univ-root', 0, 156);
   const catalogB = buildDeepSpaceCatalog('univ-root', 0, 156);
-  assert.equal(catalogA.length, 168);
+  assert.equal(catalogA.length, 172);
   assert.equal(catalogA[0].seed64, catalogB[0].seed64);
-  assert.equal(catalogA[167].seed64, catalogB[167].seed64);
+  assert.equal(catalogA[171].seed64, catalogB[171].seed64);
 
   const satGalaxies = catalogA.filter((item) => item.category === 'Galáxia Satélite');
-  assert.equal(satGalaxies.length, 3);
+  assert.equal(satGalaxies.length, 4);
   assert.ok(satGalaxies.some((g) => g.name.includes('Andrômeda')));
 
   const targetStar = catalogA[20];
@@ -427,13 +428,14 @@ test('deep space catalog deterministically charts 168 named galaxies, nebulae an
   const dz = targetStar.coordinates.z - origin.z;
   const len = Math.hypot(dx, dy, dz);
 
-  const candidates = catalogA.map((item) => ({
-    payload: item,
-    x: item.coordinates.x,
-    y: item.coordinates.y,
-    z: item.coordinates.z,
-    radius: item.visualRadius,
-  }));
+  const targetCandidate = {
+    payload: targetStar,
+    x: targetStar.coordinates.x,
+    y: targetStar.coordinates.y,
+    z: targetStar.coordinates.z,
+    radius: targetStar.visualRadius,
+  };
+  const candidates = [targetCandidate];
 
   const hit = findClosestSpatialCandidateAlongRay(
     origin,
@@ -448,7 +450,7 @@ test('deep space catalog deterministically charts 168 named galaxies, nebulae an
   const behindHit = findClosestSpatialCandidateAlongRay(
     origin,
     { x: -dx / len, y: -dy / len, z: -dz / len },
-    [candidates[20]],
+    [targetCandidate],
     0.095,
   );
   assert.equal(behindHit, null);

@@ -531,6 +531,7 @@ export default function App() {
     if (trackedTarget.kind === 'star-system') return trackedTarget.system.name;
     if (trackedTarget.kind === 'astro') return trackedTarget.astro.name;
     if (trackedTarget.kind === 'deep-star') return trackedTarget.deepObject.name;
+    if (trackedTarget.kind === 'probe') return trackedTarget.probe.name;
     return trackedTarget.name;
   }, [trackedTarget]);
 
@@ -1501,6 +1502,16 @@ export default function App() {
       setGalaxySelection(null);
       setGalaxyAstroSelection(null);
       setDeepCatalogSelection(target.deepObject);
+      return;
+    }
+    if (target.kind === 'probe') {
+      setGalaxyAstroSelection(null);
+      setDeepCatalogSelection(null);
+      const targetPlanet =
+        target.system.planets.find((planet) => planet.name === target.probe.targetBodyName) ??
+        target.system.planets[0] ??
+        null;
+      setGalaxySelection(targetPlanet);
       return;
     }
     // ship
