@@ -1,0 +1,63 @@
+# Plano de execução local — 3xplore-MCR
+
+Este documento não substitui o Plano Mestre MCR de Tomas Vagabundo. Ele traduz suas dependências para o escopo deste repositório e acompanha somente entregas do motor espacial.
+
+**Referências centrais**
+- [Plano Mestre MCR — Tomas-Cat, PR #109](https://github.com/Shaksperio/Tomas-Cat/blob/codex/mcr-cosmology-master-plan/docs/architecture/MCR-COSMOLOGY-MASTER-PLAN.md)
+- [Auditoria das fontes MCR — Tomas-Cat, PR #113](https://github.com/Shaksperio/Tomas-Cat/blob/codex/mcr-source-audit/docs/architecture/MCR-SOURCE-AUDIT.md)
+- [Repositório do jogo](https://github.com/Shaksperio/Tomas-Cat)
+- [Núcleo Cowila](https://github.com/Shaksperio/Cowila-Ia)
+
+## Princípio de execução
+
+A implementação existente em `src/game/` é a base. Primeiro auditar e testar o que já existe; depois corrigir lacunas e completar contratos. Não reconstruir módulos equivalentes.
+
+## Fases locais alinhadas ao Plano Mestre
+
+### Fase A — Governança e baseline
+- [concluído] Criar instruções permanentes para agentes neste repositório.
+- [concluído] Registrar a divisão de responsabilidades e as dependências MCR.
+- [concluído] Criar quadro local de tarefas e contrato de integração.
+- [em andamento] Configurar CI reproduzível para lint, build e testes; workflow validado no run #28 da PR #3 (12/12 testes, TypeScript e build verdes); integração na `main` pendente.
+- [concluído] Runner Node.js `node:test` via `tsx` e script `npm test` executaram 12/12 testes com sucesso no run #28 da PR #3; cobertura adicional continua necessária.
+
+### Fase B — Auditoria técnica do motor existente
+- [em andamento] Inventariar módulos cosmológicos, expansão, espaço, planetas, saves, abertura e renderização.
+- [pendente] Auditar determinismo e estabilidade de IDs/seeds em todos os níveis hierárquicos.
+- [pendente] Auditar geração 64-bit, distribuição e limites numéricos sem presumir que escala de seed equivale a universo materializado.
+- [pendente] Auditar física Kepleriana e separar dados astronômicos reais de parâmetros ficcionais.
+- [pendente] Auditar terreno, streaming, LOD, custo de memória e compatibilidade móvel.
+- [pendente] Identificar duplicações, contratos incompletos e pontos seguros de integração.
+
+### Fase C — Identidade e geração procedural
+- [pendente] Fechar contratos versionados de universo → galáxia → sistema → estrela → planeta → lua.
+- [pendente] Garantir reconstrução determinística a partir de identidade, seed e versão.
+- [pendente] Implementar/validar geração hierárquica sob demanda, cache e streaming.
+- [pausado] Formalizar grafo causal, geometria e evento GTC até a conciliação das fontes MCR e decisão autoral.
+
+### Fase D — Sistema espacial e planeta explorável
+- [pendente] Validar catálogo de espaço profundo, sistemas, astros e sondas.
+- [pendente] Validar física orbital e limites de aproximação numérica.
+- [pendente] Validar terreno planetário, biomas, clima, recursos e pontos de interesse.
+- [pendente] Preparar contratos de nave, órbita, pouso e decolagem para integração com Tomas-Cat.
+
+### Fase E — Integração e ciclo jogável
+- [pendente] Publicar contratos estáveis de leitura/consulta do motor espacial.
+- [pendente] Integrar o Planeta 001 e a nave ao primeiro ciclo jogável de Tomas.
+- [pendente] Não duplicar Cowila, scanner, catálogo de descobertas ou save do jogador.
+- [pendente] Testar pouso → exploração → descoberta → persistência → retorno no runtime do jogo.
+
+### Fase F — Qualidade e escala
+- [pendente] Testes de propriedade para determinismo, hierarquia e invariantes.
+- [pendente] CI verde com evidência por SHA.
+- [pendente] Benchmarks desktop e Android, incluindo dispositivo de capacidade limitada.
+- [pendente] Streaming, LOD, cache, recuperação e compatibilidade de versões.
+
+## Regras de status
+
+- [concluído] somente com código integrado e evidência verificável.
+- [em andamento] trabalho iniciado, mas com critérios de aceite ainda incompletos.
+- [pendente] não iniciado ou sem evidência.
+- [pausado] bloqueado por dependência, decisão ou risco.
+
+Não declarar uma fase concluída porque os módulos ou documentos existem; exigir testes e integração correspondentes.
