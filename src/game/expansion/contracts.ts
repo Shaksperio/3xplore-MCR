@@ -26,7 +26,7 @@ export type WeatherState =
   | 'acid_warning'
   | 'acid_rain';
 
-export type StarSpectralClass = 'G2 Yellow' | 'K5 Amber' | 'E8 Emerald' | 'O1 Blue';
+export type StarSpectralClass = 'G2 Yellow' | 'K5 Amber' | 'E8 Emerald' | 'O1 Blue' | 'M8 Red Dwarf' | 'M5 Red Dwarf';
 
 export type EconomyType = 'Mercantil' | 'Extração' | 'Científica' | 'Manufatura';
 export type EconomyTier = 'Baixa' | 'Média' | 'Próspera';
@@ -289,6 +289,7 @@ export interface AutonomousAstroRecord {
 }
 
 export type DeepSpaceCategory =
+  | 'Galáxia'
   | 'Estrela Distante'
   | 'Supergigante'
   | 'Aglomerado Estelar'
