@@ -17,7 +17,7 @@ Este repositório já contém implementação em TypeScript/React/Three.js para 
 - `npm run lint`
 - `npm run build`
 
-O package.json inicial não declara `npm test`; a configuração de testes/CI será definida como tarefa própria antes de declarar cobertura ou aprovação.
+O script `npm test` usa `tsx --test` para executar os testes de cosmologia e expansão. O workflow `.github/workflows/ci.yml` executa testes, TypeScript e build; consulte a execução real antes de declarar aprovação.
 
 ## Estado
 
