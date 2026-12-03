@@ -415,7 +415,7 @@ test('deep space catalog deterministically charts 172 named galaxies, nebulae an
   const catalogB = buildDeepSpaceCatalog('univ-root', 0, 156);
   assert.equal(catalogA.length, 172);
   assert.equal(catalogA[0].seed64, catalogB[0].seed64);
-  assert.equal(catalogA[171].seed64, catalogB[167].seed64);
+  assert.equal(catalogA[171].seed64, catalogB[171].seed64);
 
   const satGalaxies = catalogA.filter((item) => item.category === 'Galáxia Satélite');
   assert.equal(satGalaxies.length, 3);
