@@ -7,7 +7,7 @@ Atualizado: 2026-12-03. Branch: `feat/nasa-mcr-scientific-catalog`.
 - [S-001] Corrigir fronteira entre expansão procedural e evento cosmológico MCR — branch: `fix/gate-mcr-cosmic-events-v2` — PR #3 — estado: [em andamento] implementação e CI aprovadas (12/12, TypeScript e build), aguardando integração na sequência PR #1 → PR #3.
 - [S-002] Estabelecer CI e runner reproduzível — branch: `docs/master-plan-alignment` — PR #1 — estado: [em andamento] CI validada por run #28, integração na `main` pendente.
 - [S-009] Incorporar metodologia NASA Eyes e proveniência científica no motor espacial — branch: `feat/nasa-mcr-scientific-catalog` — arquivos: `astronomyProvenance.ts`, `scientificCatalog.ts`, `scientificCatalog.test.ts`, `nasaAstrophysics.ts`, `procedural64Engine.ts`, `deepSpaceCatalog.ts`, `contracts.ts` — estado: [em andamento] contratos e classificação implementados; testes e CI pendentes.
-- [S-010] Corrigir taxonomia de referências extragalácticas e classes estelares — branch: `feat/nasa-mcr-scientific-catalog` — estado: [em andamento] M31/M33/M87 separados de galáxias satélites; TRAPPIST-1/Proxima classificados como anãs M; revisão de fonte individual pendente.
+- [S-010] Corrigir taxonomia de referências extragalácticas e classes estelares — branch: `feat/nasa-mcr-scientific-catalog` — estado: [em andamento] M31/M33/M87 separados de galáxias satélites; TRAPPIST-1/Proxima classificados como anãs M; teste ajustado para uma galáxia satélite verdadeira (Grande Nuvem de Magalhães); revisão de fonte individual pendente.
 
 ## Pendentes
 
