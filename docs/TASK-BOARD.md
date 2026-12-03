@@ -1,22 +1,33 @@
 # Quadro de tarefas — 3xplore-MCR
 
-Atualizado: 2026-12-03. Branch de documentação: `docs/master-plan-alignment`.
+Atualizado: 2026-12-03. Branch: `feat/nasa-mcr-scientific-catalog`.
 
 ## Em andamento
 
-- [S-001] Auditoria técnica e correção da fronteira entre expansão procedural e evento cosmológico — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events-v2` — arquivos: `src/game/expansion/autonomousExpansion64.ts`, `src/game/expansion/expansion.test.ts`, `src/App.tsx`, `src/game/space/keplerianPhysics.ts` — estado: [em andamento] removido o disparo automático de Super Blast; CI e validação de testes pendentes.
-- [S-002] CI e runner de testes — dono: ChatGPT/Codex — branch: `fix/gate-mcr-cosmic-events-v2` — arquivos: `package.json`, `.github/workflows/ci.yml` — estado: [em andamento] script `npm test` e workflow adicionados; primeira CI: instalação passou após alinhar `esbuild ^0.28.2`; 11/12 testes passaram e o teste de catálogo estava com contagem antiga (168 vs 172 = 16 nomeados + 156 procedurais); expectativa corrigida na PR #3; segunda execução identificou comparação entre índices diferentes (171 vs 167), corrigida; terceira execução revelou expectativa antiga de 3 galáxias satélites, enquanto o catálogo atual contém 4; teste alinhado para 4; última execução também mostrou que um objeto nomeado recém-adicionado intercepta o raio antes do alvo procedural antigo; teste de ray-cone agora isola o alvo para validar a função em si; 12/12 testes passaram; TypeScript encontrou dois pontos de narrowing em probe/ship e um import de contratos orbital incorreto; correções aplicadas, CI de confirmação pendente.
+- [S-001] Corrigir fronteira entre expansão procedural e evento cosmológico MCR — branch: `fix/gate-mcr-cosmic-events-v2` — PR #3 — estado: [em andamento] implementação e CI aprovadas (12/12, TypeScript e build), aguardando integração na sequência PR #1 → PR #3.
+- [S-002] Estabelecer CI e runner reproduzível — branch: `docs/master-plan-alignment` — PR #1 — estado: [em andamento] CI validada por run #28, integração na `main` pendente.
+- [S-009] Incorporar metodologia NASA Eyes e proveniência científica no motor espacial — branch: `feat/nasa-mcr-scientific-catalog` — arquivos: `astronomyProvenance.ts`, `scientificCatalog.ts`, `scientificCatalog.test.ts`, `nasaAstrophysics.ts`, `procedural64Engine.ts`, `deepSpaceCatalog.ts`, `contracts.ts` — estado: [em andamento] contratos e classificação implementados; testes e CI pendentes.
+- [S-010] Corrigir taxonomia de referências extragalácticas e classes estelares — branch: `feat/nasa-mcr-scientific-catalog` — estado: [em andamento] M31/M33/M87 separados de galáxias satélites; TRAPPIST-1/Proxima classificados como anãs M; revisão de fonte individual pendente.
 
 ## Pendentes
 
-- [S-002] Adicionar CI e runner de testes sem alterar comportamento de runtime.
-- [S-003] Auditar determinismo/identidade e reconstrução hierárquica.
-- [S-004] Auditar física orbital e proveniência dos dados astrofísicos.
-- [S-005] Auditar geração planetária, terreno, desempenho e streaming.
-- [S-006] Definir contratos de integração com Tomas-Cat sem duplicar Cowila ou save.
-- [S-007] Implementar/validar geração sob demanda, cache e LOD após auditoria.
-- [S-008] Formalizar GTC/BBT e geometria multiversal somente após resolução das pendências MCR.
+- [S-003] Auditar determinismo, identidade e reconstrução hierárquica em todos os níveis.
+- [S-004] Validar individualmente IDs NAIF/TIC, elementos orbitais e épocas contra NASA/JPL Horizons, NAIF e NASA Exoplanet Archive.
+- [S-005] Separar órbitas planetárias e lunares com referenciais e corpos centrais explícitos.
+- [S-006] Importar snapshots versionados de efemérides, com hash, data de extração e proveniência.
+- [S-007] Construir catálogo de galáxias/aglomerados com NED/SIMBAD e redshift separado de distância.
+- [S-008] Auditar terreno, biomas, clima, geração planetária, streaming, LOD e desempenho Android.
+- [S-011] Integrar camadas temporais, tracking, missões e escala adaptativa ao viewport.
+- [S-012] Definir contratos estáveis com Tomas-Cat sem duplicar Cowila, scanner ou save.
+- [S-013] Formalizar GTC/BBT e geometria multiversal somente após resolver pendências documentais MCR.
+
+## Evidências e limites
+
+- PR #3: run #28 aprovou instalação, 12/12 testes, TypeScript e build.
+- A nova auditoria NASA ainda não certifica os valores científicos: valida estrutura e marca dados estáticos como `curated-unverified`.
+- A criação de exatamente três universos-filhos continua restrita a evento explícito Super Blast.
+- Nenhuma PR foi integrada ou publicada por esta tarefa.
 
 ## Regras
 
-Antes de assumir uma tarefa, conferir branches/PRs e registrar dono, branch e reserva de arquivos. Uma tarefa não libera arquivos reservados por outra pessoa. Atualizar estado e evidência após cada entrega.
+Antes de assumir uma tarefa, conferir branches/PRs e registrar dono, branch, escopo e dependências. Uma tarefa não libera arquivos reservados por outra pessoa. Atualizar estado e evidência após cada entrega.
