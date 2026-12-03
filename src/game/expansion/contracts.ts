@@ -80,6 +80,16 @@ export interface PlanetPalette {
   sunColor: number;
 }
 
+export interface AstronomicalDataProvenance {
+  origin: 'observational-catalog' | 'procedural' | 'fictional-mcr';
+  sourceId: string;
+  sourceUrl?: string;
+  validation: 'curated-unverified' | 'deterministic-generated' | 'design-canon';
+  referenceEpoch?: string;
+  coordinateFrame: 'visualization-local' | 'heliocentric-ecliptic' | 'catalog-sky' | 'procedural-galactic-grid' | 'mcr-logical-space';
+  limitations: string[];
+}
+
 export type UniverseLayer = 'nasa-real' | 'tomas-canon' | 'procedural-64';
 
 export type WorldClass =
@@ -98,6 +108,7 @@ export interface PlanetDefinition {
   galaxyId: GalaxyId;
   universeId: string;
   universeLayer?: UniverseLayer;
+  dataProvenance?: AstronomicalDataProvenance;
   cosmicIdentity: CosmicIdentity;
   compactCode: string;
   seed128: string;
@@ -264,6 +275,7 @@ export type AutonomousAstroKind =
   | 'asteroid-belt';
 
 export interface AutonomousAstroRecord {
+  dataProvenance?: AstronomicalDataProvenance;
   id: string;
   name: string;
   kind: AutonomousAstroKind;
@@ -286,6 +298,7 @@ export type DeepSpaceCategory =
   | 'Superaglomerado';
 
 export interface DeepSpaceCatalogObject {
+  dataProvenance?: AstronomicalDataProvenance;
   id: string;
   name: string;
   category: DeepSpaceCategory;
