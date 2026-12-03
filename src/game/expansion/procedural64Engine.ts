@@ -15,6 +15,7 @@ import {
   createCosmicIdentity,
   formatCompactCosmicCode,
 } from '../cosmology/cosmologyIdentity';
+import { proceduralAstronomyProvenance } from '../space/astronomyProvenance';
 import type { UniverseGenealogyNode } from '../cosmology/mcrEngine';
 import type {
   BiomeArchetype,
@@ -610,6 +611,7 @@ export function generateProceduralSystem64(params: {
       galaxyId: galaxyIdentity.id,
       universeId: uIdentity.id,
       universeLayer: 'procedural-64',
+      dataProvenance: proceduralAstronomyProvenance('v1'),
       cosmicIdentity: nodeIdentity,
       compactCode: formatCompactCosmicCode({
         universeIndex: uDepth + 1,
@@ -670,6 +672,7 @@ export function generateProceduralSystem64(params: {
     id: sysIdentity.id,
     galaxyId: galaxyIdentity.id,
     universeLayer: 'procedural-64',
+    dataProvenance: proceduralAstronomyProvenance('v1'),
     cosmicIdentity: sysIdentity,
     seed64: decoded.systemSeed64Hex,
     name: `Sistema ${sysName}`,
