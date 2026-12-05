@@ -1,5 +1,6 @@
 import { ArrowLeft, CheckCircle2, Globe, Lock, Sparkles } from 'lucide-react';
-import type { DiscoveryEntry, TomasPlayerTelemetry } from '../game/expansion/contracts';
+import type { PlanetEcologyState } from '../game/ecology/ecologyEngine';
+import type { CombatLogStats, DiscoveryEntry, TomasPlayerTelemetry } from '../game/expansion/contracts';
 import {
   ORGANIC_FORMS_CATALOG,
   type OrganicFormId,
@@ -10,6 +11,9 @@ interface CatalogMorphsPanelProps {
   telemetry: TomasPlayerTelemetry;
   discoveries: readonly DiscoveryEntry[];
   milestones: readonly ProductMilestone[];
+  activePlanetName?: string;
+  ecology?: PlanetEcologyState;
+  combatStats?: CombatLogStats;
   onEquipForm: (formId: OrganicFormId) => void;
   onTogglePublishDiscovery: (discoveryId: string) => void;
   onCloseTo3D: () => void;
@@ -19,6 +23,9 @@ export function CatalogMorphsPanel({
   telemetry,
   discoveries,
   milestones,
+  activePlanetName,
+  ecology,
+  combatStats,
   onEquipForm,
   onTogglePublishDiscovery,
   onCloseTo3D,
@@ -179,6 +186,49 @@ export function CatalogMorphsPanel({
             </div>
           )}
         </section>
+
+        {/* Ecologia & Cadeia Trófica (Fase 5.2) + Registro ATB (Fase 5.4) */}
+        {ecology && (
+          <section className="space-y-4 rounded-xl border border-emerald-500/30 bg-[#0d1424] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-slate-100">
+                  Ecologia Planetária &amp; Cadeia Trófica · {activePlanetName ?? ecology.worldId}
+                </h2>
+                <p className="text-xs text-slate-400">{ecology.adaptationNotes}</p>
+              </div>
+              <span className="font-mono-tabular text-xs font-semibold text-emerald-300">
+                Ameaça: {ecology.biomeThreatLevel} · Predador: {ecology.dominantPredatorName}
+              </span>
+            </div>
+            <div className="font-mono-tabular grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="text-[10px] text-slate-400">Biomassa Flora</span>
+                <div className="mt-1 text-sm font-bold text-emerald-300">{ecology.floraBiomass}%</div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="text-[10px] text-slate-400">Herbívoros / Predadores</span>
+                <div className="mt-1 text-sm font-bold text-sky-300">
+                  {ecology.herbivorePopulation} / {ecology.predatorPopulation}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="text-[10px] text-slate-400">Equilíbrio Trófico</span>
+                <div className="mt-1 text-sm font-bold text-cyan-300">{ecology.trophicBalancePct}%</div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="text-[10px] text-slate-400">Terraformação</span>
+                <div className="mt-1 text-sm font-bold text-amber-300">{ecology.terraformingPct}%</div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="text-[10px] text-slate-400">ATB · Pacificações / Vitórias</span>
+                <div className="mt-1 text-sm font-bold text-violet-300">
+                  {combatStats?.peacefulPacifications ?? 0} / {combatStats?.battlesWon ?? 0}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Marcos A-J do Plano Mestre */}
         <section className="space-y-4">

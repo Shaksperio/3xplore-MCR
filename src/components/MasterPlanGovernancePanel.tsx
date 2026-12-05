@@ -1,5 +1,9 @@
 import { useState } from 'react';
 import { ArrowLeft, Check, Copy, Cpu, HardDrive, RotateCcw, Save } from 'lucide-react';
+import {
+  MCR_EQUATION_RECONCILIATIONS,
+  type McrCosmologyState,
+} from '../game/cosmology/mcrEngine';
 import type { CngMode, GraphicsCapabilities, GraphicsProfile } from '../game/rendering/cng';
 
 interface MasterPlanGovernancePanelProps {
@@ -9,8 +13,11 @@ interface MasterPlanGovernancePanelProps {
   fps: number;
   frameTimeMs: number;
   lastSavedAt: number | null;
+  mcr?: McrCosmologyState;
   onChangeCngMode: (mode: CngMode) => void;
   onSaveNow: () => void;
+  onExportSaveJson?: () => string;
+  onImportSaveJson?: (jsonText: string) => boolean;
   onResetSave: () => void;
   onCloseTo3D: () => void;
 }
@@ -106,12 +113,19 @@ export function MasterPlanGovernancePanel({
   fps,
   frameTimeMs,
   lastSavedAt,
+  mcr,
   onChangeCngMode,
   onSaveNow,
+  onExportSaveJson,
+  onImportSaveJson,
   onResetSave,
   onCloseTo3D,
 }: MasterPlanGovernancePanelProps) {
   const [copiedDocs, setCopiedDocs] = useState(false);
+  const [syncText, setSyncText] = useState('');
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const activeUniverse = mcr ? mcr.universes[mcr.activeUniverseId] : undefined;
+  const activeMath = mcr?.mathState;
 
   const handleCopyDocs = async () => {
     try {
@@ -235,8 +249,101 @@ export function MasterPlanGovernancePanel({
                 Reiniciar Missão Planeta 001
               </button>
             </div>
+
+            {onExportSaveJson && onImportSaveJson && (
+              <div className="space-y-2 border-t border-slate-800 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-cyan-300">
+                    Sincronização Cross-Device (JSON Save v3)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const json = onExportSaveJson();
+                        setSyncText(json);
+                        try {
+                          await navigator.clipboard.writeText(json);
+                          setSyncStatus('Snapshot copiado e carregado abaixo.');
+                        } catch {
+                          setSyncStatus('Snapshot JSON gerado abaixo.');
+                        }
+                      }}
+                      className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25"
+                    >
+                      Exportar JSON
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!syncText.trim()}
+                      onClick={() => {
+                        const ok = onImportSaveJson(syncText);
+                        setSyncStatus(
+                          ok
+                            ? 'Save importado e sincronizado com sucesso!'
+                            : 'JSON inválido ou incompatível com Save v3.',
+                        );
+                      }}
+                      className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                    >
+                      Importar JSON
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  rows={2}
+                  value={syncText}
+                  onChange={(e) => setSyncText(e.target.value)}
+                  placeholder="Cole aqui o JSON exportado de outro dispositivo para sincronizar..."
+                  className="font-mono-tabular w-full rounded border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-[10px] text-slate-300 focus:border-cyan-500 focus:outline-none"
+                />
+                {syncStatus && <p className="text-[11px] text-emerald-300">{syncStatus}</p>}
+              </div>
+            )}
           </section>
         </div>
+
+        {/* Núcleo Matemático da Cosmovisão MCR */}
+        {mcr && activeUniverse && (
+          <section className="space-y-4 rounded-xl border border-violet-500/35 bg-[#0d1424] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-slate-100">
+                  Núcleo Matemático MCR (Cosmovisão MCR.pdf)
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Friedmann modificada com torção fermiônica (β = 8πGα), escalar θ = 3ȧ/a e ramificação ternária GTC (estritamente 3 universos-filhos no Super Blast).
+                </p>
+              </div>
+              <span className="font-mono-tabular text-xs font-semibold text-violet-300">
+                Universo Ativo: {activeUniverse.compactCode} · {mcr.universeOrder.length} nós na árvore
+              </span>
+            </div>
+
+            {activeMath && (
+              <div className="font-mono-tabular grid grid-cols-2 gap-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 text-xs text-slate-200 sm:grid-cols-5">
+                <div>a(τ): {activeMath.a.toFixed(4)}</div>
+                <div>ȧ: {activeMath.aDot.toFixed(4)}</div>
+                <div>θ = 3ȧ/a: {activeMath.theta.toFixed(4)}</div>
+                <div>n(a): {activeMath.n.toFixed(4)}</div>
+                <div>Bounces: {activeMath.bounceCount} (Ciclo {mcr.cycleCount})</div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {MCR_EQUATION_RECONCILIATIONS.map((rec) => (
+                <div key={rec.id} className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+                  <div className="font-mono-tabular font-semibold text-amber-300">
+                    Reconciliação Pendente · {rec.sectionRef}
+                  </div>
+                  <p className="mt-1 text-slate-400">
+                    {rec.summary} Escolha ativa: {rec.resolvedRuntimeChoice}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Fases 0-9 */}
         <section className="space-y-4">

@@ -6,6 +6,7 @@ import type {
   AutonomousAstroRecord,
   DeepSpaceCatalogObject,
   DiscoveryEntry,
+  NasaSpacecraftProbe,
   PlanetDefinition,
   ReadyConstructionPlacement,
   ResourceId,
@@ -15,6 +16,9 @@ import type {
 } from '../game/expansion/contracts';
 import { getOrganicFormDef, type OrganicFormId } from '../game/opening/openingFlow';
 import type { GraphicsProfile } from '../game/rendering/cng';
+import { daysSinceJ2000, j2000DaysToIsoDate } from '../game/space/keplerianPhysics';
+import type { PropulsionMode, SpacecraftSimulationState } from '../game/space/spacecraftPhysics';
+import type { SpacecraftState } from '../game/space/spacecraftSystem';
 import { cosmicAudio } from '../game/three/audio';
 import { TomasCatRig } from '../game/three/catRig';
 import { buildSpaceFlightScene, type FlightSceneHandle } from '../game/three/flightScene';
@@ -55,8 +59,12 @@ export interface SpaceViewportProps {
   trackedTarget?: SpaceTrackableTarget | null;
   trackingEnabled?: boolean;
   galaxyZoomCommand?: GalaxyZoomCommand | null;
+  simTimeSpeedDaysPerSec?: number;
+  resetEpochNonce?: number;
   activeFormId: OrganicFormId;
   dualGravityActive: boolean;
+  spacecraft?: SpacecraftState;
+  propulsionMode?: PropulsionMode;
   cngProfile: GraphicsProfile;
   softwareRenderer: boolean;
   touchInputRef?: MutableRefObject<TouchControlState>;
@@ -71,6 +79,7 @@ export interface SpaceViewportProps {
   onSpaceTrackerTelemetry?: (telemetry: SpaceTrackerTelemetry) => void;
   onPlayerMove?: (x: number, z: number, hazardActive: boolean, sheltered: boolean, nearShip: boolean) => void;
   onFlightTelemetry?: (nearestPlanet: PlanetDefinition | null, nearestDist: number, speed: number) => void;
+  onFlightSimTelemetry?: (sim: SpacecraftSimulationState) => void;
   onPerformanceSample?: (fps: number, frameTimeMs: number) => void;
   onToggleVisor?: () => void;
   onToggleMap?: () => void;
@@ -80,6 +89,10 @@ export interface SpaceViewportProps {
 const _vec3A = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
 const _vec3C = new THREE.Vector3();
+const _upVec = new THREE.Vector3(0, 1, 0);
+const _quatTilt = new THREE.Quaternion();
+const _quatYaw = new THREE.Quaternion();
+const _quatTarget = new THREE.Quaternion();
 const _pointer = new THREE.Vector2();
 
 function lerpAngle(a: number, b: number, t: number): number {
@@ -104,8 +117,12 @@ export function SpaceViewport({
   trackedTarget = null,
   trackingEnabled = true,
   galaxyZoomCommand = null,
+  simTimeSpeedDaysPerSec = 1,
+  resetEpochNonce = 0,
   activeFormId,
   dualGravityActive,
+  spacecraft,
+  propulsionMode = 'chemical',
   cngProfile,
   softwareRenderer,
   touchInputRef,
@@ -120,12 +137,19 @@ export function SpaceViewport({
   onSpaceTrackerTelemetry,
   onPlayerMove,
   onFlightTelemetry,
+  onFlightSimTelemetry,
   onPerformanceSample,
   onToggleVisor,
   onToggleMap,
   onToggleHud,
 }: SpaceViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const simDaysJ2000Ref = useRef<number>(daysSinceJ2000(Date.now()));
+  const lastAudioAlertAtRef = useRef<{ thermal: number; impact: number; boom: boolean }>({
+    thermal: 0,
+    impact: 0,
+    boom: false,
+  });
 
   const propsRef = useRef({
     mode,
@@ -137,8 +161,11 @@ export function SpaceViewport({
     cameraPreset,
     trackedTarget,
     trackingEnabled,
+    simTimeSpeedDaysPerSec,
     activeFormId,
     dualGravityActive,
+    spacecraft,
+    propulsionMode,
     cngProfile,
     softwareRenderer,
     touchInputRef,
@@ -153,6 +180,7 @@ export function SpaceViewport({
     onSpaceTrackerTelemetry,
     onPlayerMove,
     onFlightTelemetry,
+    onFlightSimTelemetry,
     onPerformanceSample,
     onToggleVisor,
     onToggleMap,
@@ -168,8 +196,11 @@ export function SpaceViewport({
     cameraPreset,
     trackedTarget,
     trackingEnabled,
+    simTimeSpeedDaysPerSec,
     activeFormId,
     dualGravityActive,
+    spacecraft,
+    propulsionMode,
     cngProfile,
     softwareRenderer,
     touchInputRef,
@@ -184,6 +215,7 @@ export function SpaceViewport({
     onSpaceTrackerTelemetry,
     onPlayerMove,
     onFlightTelemetry,
+    onFlightSimTelemetry,
     onPerformanceSample,
     onToggleVisor,
     onToggleMap,
@@ -218,7 +250,15 @@ export function SpaceViewport({
     camPos: new THREE.Vector3(0, 34, 52),
     target: new THREE.Vector3(0, 0, -6),
   });
-  const playerPosRef = useRef({ x: activePlanet.spawn.x, y: 0, z: activePlanet.spawn.z, vy: 0, yaw: Math.PI });
+  const playerPosRef = useRef({
+    x: activePlanet.spawn.x,
+    y: 0,
+    z: activePlanet.spawn.z,
+    vy: 0,
+    yaw: Math.PI,
+    grounded: true,
+    wasJumpDown: false,
+  });
 
   // Efeito principal: cria WebGLRenderer, RoomEnvironment, luzes, TomasMorphRig e loop
   useEffect(() => {
@@ -277,24 +317,25 @@ export function SpaceViewport({
       galaxyCameraTransitionRef.current.active = false;
     });
 
-    const hemiLight = new THREE.HemisphereLight(0xbfe3ff, 0x1e293b, 0.88);
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4d2, 2.05);
+    const keyLight = new THREE.DirectionalLight(0xfff4d2, 2.2);
     keyLight.position.set(28, 44, 24);
     keyLight.castShadow = !isSoftwareGl && cngProfile.shadows;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
-    keyLight.shadow.camera.left = -45;
-    keyLight.shadow.camera.right = 45;
-    keyLight.shadow.camera.top = 45;
-    keyLight.shadow.camera.bottom = -45;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    const shadowRes = !isSoftwareGl ? 2048 : 1024;
+    keyLight.shadow.mapSize.width = shadowRes;
+    keyLight.shadow.mapSize.height = shadowRes;
+    keyLight.shadow.camera.left = -38;
+    keyLight.shadow.camera.right = 38;
+    keyLight.shadow.camera.top = 38;
+    keyLight.shadow.camera.bottom = -38;
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.018;
     scene.add(keyLight);
     keyLightRef.current = keyLight;
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.72);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
     rimLight.position.set(-24, 18, -30);
     scene.add(rimLight);
 
@@ -356,7 +397,10 @@ export function SpaceViewport({
     galaxyHandleRef.current = galaxyHandle;
 
     // Voo Espacial Orbital
-    const flightHandle = buildSpaceFlightScene(propsRef.current.activeSystem);
+    const flightHandle = buildSpaceFlightScene(
+      propsRef.current.activeSystem,
+      propsRef.current.spacecraft,
+    );
     flightHandle.root.visible = false;
     scene.add(flightHandle.root);
     flightHandleRef.current = flightHandle;
@@ -377,6 +421,8 @@ export function SpaceViewport({
       z: activePlanet.spawn.z,
       vy: 0,
       yaw: Math.PI,
+      grounded: true,
+      wasJumpDown: false,
     };
     catRig.root.position.set(activePlanet.spawn.x, spawnGroundY, activePlanet.spawn.z);
     catRig.root.rotation.y = Math.PI;
@@ -426,8 +472,13 @@ export function SpaceViewport({
       fireBeamVisual(nearestObj.position, 0xf97316);
       minable.hp -= 1;
       nearestObj.scale.multiplyScalar(0.86);
+      const cid = nearestObj.userData.colliderId as string | undefined;
+      if (cid) {
+        built.colliders.setColliderScale(cid, nearestObj.scale.x, nearestObj.scale.y, nearestObj.scale.z);
+      }
       if (minable.hp <= 0) {
         nearestObj.visible = false;
+        if (cid) built.colliders.markPermanentlyDisabled(cid);
         propsRef.current.onHarvestResource(minable.resourceId, minable.amount);
       }
     }
@@ -577,11 +628,25 @@ export function SpaceViewport({
 
         if (hits.length > 0) {
           const hitObj = hits[0].object;
+          const nasaProbe = hitObj.userData.nasaProbe as NasaSpacecraftProbe | undefined;
           const planetDef = hitObj.userData.planetDef as PlanetDefinition | undefined;
           const sysDef = hitObj.userData.starSystem as StarSystemDefinition | undefined;
           const astroRec = hitObj.userData.astroRecord as AutonomousAstroRecord | undefined;
           const deepObj = hitObj.userData.deepSpaceObject as DeepSpaceCatalogObject | undefined;
-          if (planetDef) {
+          if (nasaProbe) {
+            const ownerSys =
+              sysDef ??
+              systems.find((s) => s.id === nasaProbe.targetSystemId) ??
+              propsRef.current.activeSystem;
+            const t: SpaceTrackableTarget = {
+              kind: 'probe',
+              id: nasaProbe.id,
+              probe: nasaProbe,
+              system: ownerSys,
+            };
+            gh.getTrackableWorldPosition(t, _vec3C);
+            focusSpaceTarget(t, _vec3C, 1.8);
+          } else if (planetDef) {
             const ownerSys =
               sysDef ??
               systems.find((s) => s.id === planetDef.systemId) ??
@@ -702,8 +767,13 @@ export function SpaceViewport({
         cosmicAudio.playMiningPulse();
         minable.hp -= 1;
         target.scale.multiplyScalar(0.86);
+        const cid = target.userData.colliderId as string | undefined;
+        if (cid) {
+          built.colliders.setColliderScale(cid, target.scale.x, target.scale.y, target.scale.z);
+        }
         if (minable.hp <= 0) {
           target.visible = false;
+          if (cid) built.colliders.markPermanentlyDisabled(cid);
           propsRef.current.onHarvestResource(minable.resourceId, minable.amount);
         }
       }
@@ -769,10 +839,11 @@ export function SpaceViewport({
       if (currentProps.mode === 'galaxy') {
         planetRootContainer.visible = false;
         if (flightHandleRef.current) flightHandleRef.current.root.visible = false;
+        simDaysJ2000Ref.current += dt * currentProps.simTimeSpeedDaysPerSec;
         const gh = galaxyHandleRef.current;
         if (gh) {
           gh.root.visible = true;
-          gh.update(elapsed, currentProps.activePlanet.id);
+          gh.update(elapsed, currentProps.activePlanet.id, simDaysJ2000Ref.current);
         }
         scene.background = new THREE.Color(0x03050d);
         scene.fog = null;
@@ -800,7 +871,7 @@ export function SpaceViewport({
           currentProps.trackedTarget &&
           gh.getTrackableWorldPosition(currentProps.trackedTarget, _vec3C)
         ) {
-          // Acompanha continuamente planetas, luas ou nave em órbita sem bloquear zoom/rotação do usuário
+          // Acompanha continuamente planetas, luas, sondas ou nave em órbita sem bloquear zoom/rotação do usuário
           const camDist = camera.position.distanceTo(controls.target);
           const pivotDrift = controls.target.distanceTo(_vec3C);
           if (pivotDrift < Math.max(20, camDist * 0.55)) {
@@ -841,6 +912,8 @@ export function SpaceViewport({
             },
             trackingLocked: Boolean(currentProps.trackingEnabled && currentProps.trackedTarget),
             scaleLabel,
+            simEpochIso: j2000DaysToIsoDate(simDaysJ2000Ref.current),
+            simDaysJ2000: Number(simDaysJ2000Ref.current.toFixed(2)),
           });
         }
       } else if (currentProps.mode === 'flight') {
@@ -865,8 +938,9 @@ export function SpaceViewport({
           const yawInput = keyYaw !== 0 ? keyYaw : touch ? touch.moveX : 0;
           const vertical = (keys.has('Space') || keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') || keys.has('KeyC') ? 1 : 0);
           const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(touch?.jetpack);
+          const brake = keys.has('KeyB') || keys.has('KeyX');
 
-          const res = fh.update(dt, elapsed, { forward, yawInput, vertical, boost });
+          const res = fh.update(dt, elapsed, { forward, yawInput, vertical, boost, brake });
           const shipPos = fh.ship.root.position;
           const shipYaw = fh.ship.root.rotation.y;
           controls.target.lerp(_vec3A.set(shipPos.x, shipPos.y + 1.2, shipPos.z), 1 - Math.exp(-7 * dt));
@@ -878,10 +952,38 @@ export function SpaceViewport({
           camera.position.lerp(_vec3B, 1 - Math.exp(-4.5 * dt));
           controls.update();
 
+          // Alertas sonoros físicos (impactos, explosão, perigo térmico) com throttling
+          const nowMs = Date.now();
+          if (res.sim.destroyed && !lastAudioAlertAtRef.current.boom) {
+            lastAudioAlertAtRef.current.boom = true;
+            cosmicAudio.playDestructionBoom();
+          } else if (!res.sim.destroyed) {
+            lastAudioAlertAtRef.current.boom = false;
+            if (res.sim.shieldImpactFlash > 0.85 && nowMs - lastAudioAlertAtRef.current.impact > 650) {
+              lastAudioAlertAtRef.current.impact = nowMs;
+              cosmicAudio.playHullImpact(Math.min(1, res.sim.lastImpactEnergyMJ / 15000));
+            }
+            if (
+              (res.sim.thermalState === 'SUPERAQUECIMENTO' ||
+                res.sim.thermalState === 'TEMPERATURA CRITICA' ||
+                res.sim.thermalState === 'CONGELAMENTO') &&
+              nowMs - lastAudioAlertAtRef.current.thermal > 3600
+            ) {
+              lastAudioAlertAtRef.current.thermal = nowMs;
+              cosmicAudio.playThermalAlert();
+            }
+          }
+
           moveNotifyAccum += dt;
           if (moveNotifyAccum > 0.25) {
             moveNotifyAccum = 0;
             currentProps.onFlightTelemetry?.(res.nearestPlanet, res.nearestDist, res.speed);
+            currentProps.onFlightSimTelemetry?.({
+              ...res.sim,
+              components: { ...res.sim.components },
+              activeAlerts: [...res.sim.activeAlerts],
+              damageFlags: [...res.sim.damageFlags],
+            });
           }
         }
       } else {
@@ -920,6 +1022,8 @@ export function SpaceViewport({
         const speed = baseSpeed * formSpec.speedMultiplier;
         let horizontalSpeed = 0;
 
+        let desiredX = p.x;
+        let desiredZ = p.z;
         if (Math.abs(moveX) > 0.08 || Math.abs(moveZ) > 0.08) {
           camera.getWorldDirection(_vec3A);
           _vec3A.y = 0;
@@ -934,18 +1038,23 @@ export function SpaceViewport({
           const nz = dz / len;
           const mag = Math.min(1, Math.hypot(moveX, moveZ));
 
-          p.x = THREE.MathUtils.clamp(p.x + nx * speed * mag * dt, -95, 95);
-          p.z = THREE.MathUtils.clamp(p.z + nz * speed * mag * dt, -95, 95);
+          desiredX = p.x + nx * speed * mag * dt;
+          desiredZ = p.z + nz * speed * mag * dt;
           const targetYaw = Math.atan2(nx, nz);
           p.yaw = lerpAngle(p.yaw, targetYaw, 1 - Math.exp(-12 * dt));
           horizontalSpeed = speed * mag;
         }
 
-        const groundY = built ? built.heightAt(p.x, p.z) : 0;
         const planetGravityG = Math.max(0.12, Math.min(2.2, currentProps.activePlanet.gravityG ?? 1.0));
         const lowGravityLift = Math.min(2.1, 1 / Math.pow(planetGravityG, 0.38));
         const isJetpacking = keys.has('Space') || Boolean(touch?.jetpack);
-        if (isJetpacking) {
+        const jumpJustPressed = isJetpacking && !p.wasJumpDown;
+        p.wasJumpDown = isJetpacking;
+
+        if (jumpJustPressed && p.grounded) {
+          p.vy = 7.4 * lowGravityLift;
+          p.grounded = false;
+        } else if (isJetpacking) {
           p.vy = Math.min(
             7.8 * formSpec.jetpackMultiplier * lowGravityLift,
             p.vy + 22 * formSpec.jetpackMultiplier * dualGravityFactor * dt,
@@ -953,15 +1062,61 @@ export function SpaceViewport({
         } else {
           p.vy -= ((18 * planetGravityG) / dualGravityFactor) * dt;
         }
-        p.y += p.vy * dt;
-        if (p.y <= groundY) {
-          p.y = groundY;
-          p.vy = 0;
+        const desiredY = p.y + p.vy * dt;
+
+        let groundY = 0;
+        let surfaceNormalX = 0;
+        let surfaceNormalY = 1;
+        let surfaceNormalZ = 0;
+        if (built) {
+          built.updateChunks(desiredX, desiredZ);
+          const resolved = built.colliders.resolveMovement({
+            prevX,
+            prevY,
+            prevZ,
+            prevGrounded: p.grounded,
+            nextX: desiredX,
+            nextY: desiredY,
+            nextZ: desiredZ,
+            vy: p.vy,
+            terrainYAt: built.heightAt,
+            waterLevelY: built.waterLevelY,
+            worldBounds: 95,
+            maxSlopeDeg: 48,
+            ignoreSlopeBlock: isJetpacking && p.vy > 0,
+          });
+          p.x = resolved.x;
+          p.y = resolved.y;
+          p.z = resolved.z;
+          p.vy = resolved.vy;
+          p.grounded = resolved.grounded;
+          groundY = built.heightAt(p.x, p.z);
+          surfaceNormalX = resolved.surfaceNormal.x;
+          surfaceNormalY = resolved.surfaceNormal.y;
+          surfaceNormalZ = resolved.surfaceNormal.z;
+        } else {
+          p.x = THREE.MathUtils.clamp(desiredX, -95, 95);
+          p.z = THREE.MathUtils.clamp(desiredZ, -95, 95);
+          p.y = Math.max(0, desiredY);
+          if (p.y <= 0) {
+            p.vy = 0;
+            p.grounded = true;
+          } else {
+            p.grounded = false;
+          }
         }
-        p.y = Math.min(groundY + 15 * formSpec.jetpackMultiplier * lowGravityLift, p.y);
+        p.y = Math.min(groundY + 28 * formSpec.jetpackMultiplier * lowGravityLift, p.y);
 
         catRig.root.position.set(p.x, p.y, p.z);
-        catRig.root.rotation.y = p.yaw;
+        if (p.grounded) {
+          _vec3C.set(surfaceNormalX * 0.55, Math.max(0.75, surfaceNormalY), surfaceNormalZ * 0.55).normalize();
+        } else {
+          _vec3C.copy(_upVec);
+        }
+        _quatTilt.setFromUnitVectors(_upVec, _vec3C);
+        _quatYaw.setFromAxisAngle(_upVec, p.yaw);
+        _quatTarget.multiplyQuaternions(_quatTilt, _quatYaw);
+        catRig.root.quaternion.slerp(_quatTarget, 1 - Math.exp(-10 * dt));
         catRig.update(dt, horizontalSpeed, isJetpacking && p.y > groundY + 0.1, elapsed);
 
         if (beamTimer > 0) {
@@ -1124,7 +1279,7 @@ export function SpaceViewport({
           ? Math.max(5.5, Math.min(38, trackedTarget.deepObject.visualRadius * 3.0))
           : trackedTarget.kind === 'planet'
             ? 5.2
-            : trackedTarget.kind === 'ship'
+            : trackedTarget.kind === 'ship' || trackedTarget.kind === 'probe'
               ? 4.6
               : 13;
       galaxyCameraTransitionRef.current.target.copy(_vec3C);
@@ -1136,6 +1291,13 @@ export function SpaceViewport({
       galaxyCameraTransitionRef.current.active = true;
     }
   }, [trackedTarget, mode]);
+
+  // Reinicia Época J2000.0 para o instante real atual quando usuário clica em "Hoje"
+  useEffect(() => {
+    if (resetEpochNonce > 0) {
+      simDaysJ2000Ref.current = daysSinceJ2000(Date.now());
+    }
+  }, [resetEpochNonce]);
 
   // Comandos explícitos de zoom (+ / - / Aproximar) no simulador espacial
   useEffect(() => {
@@ -1149,7 +1311,7 @@ export function SpaceViewport({
       const distFactor =
         trackedTarget.kind === 'deep-star'
           ? Math.max(4.0, Math.min(28, trackedTarget.deepObject.visualRadius * 2.4))
-          : trackedTarget.kind === 'planet' || trackedTarget.kind === 'ship'
+          : trackedTarget.kind === 'planet' || trackedTarget.kind === 'ship' || trackedTarget.kind === 'probe'
             ? 3.8
             : 10;
       galaxyCameraTransitionRef.current.target.copy(_vec3C);
@@ -1194,15 +1356,18 @@ export function SpaceViewport({
     built.syncPlacements(propsRef.current.placements);
     activeSceneRef.current = built;
 
+    built.updateChunks(activePlanet.spawn.x, activePlanet.spawn.z);
     const gy = built.heightAt(activePlanet.spawn.x, activePlanet.spawn.z);
     playerPosRef.current.x = activePlanet.spawn.x;
     playerPosRef.current.z = activePlanet.spawn.z;
     playerPosRef.current.y = gy;
     playerPosRef.current.vy = 0;
     playerPosRef.current.yaw = Math.PI;
+    playerPosRef.current.grounded = true;
+    playerPosRef.current.wasJumpDown = false;
     if (catRigRef.current) {
       catRigRef.current.root.position.set(activePlanet.spawn.x, gy, activePlanet.spawn.z);
-      catRigRef.current.root.rotation.y = Math.PI;
+      catRigRef.current.root.rotation.set(0, Math.PI, 0);
     }
     if (camera && controls) {
       camera.position.set(activePlanet.spawn.x + 2.1, gy + 2.8, activePlanet.spawn.z + 6.4);
@@ -1253,12 +1418,25 @@ export function SpaceViewport({
       scene.remove(flightHandleRef.current.root);
       flightHandleRef.current.dispose();
     }
-    const nextFlight = buildSpaceFlightScene(activeSystem);
+    const nextFlight = buildSpaceFlightScene(activeSystem, propsRef.current.spacecraft);
     nextFlight.resetShipNearPlanet(activePlanet.id);
     nextFlight.root.visible = propsRef.current.mode === 'flight';
     scene.add(nextFlight.root);
     flightHandleRef.current = nextFlight;
   }, [activeSystem, activePlanet.id]);
+
+  // Sincroniza categoria, reparo, combustível e tecnologia da nave com a cena 3D e voo
+  useEffect(() => {
+    if (!spacecraft) return;
+    flightHandleRef.current?.syncSpacecraft(spacecraft);
+    if (activeSceneRef.current?.shipRig) {
+      activeSceneRef.current.shipRig.setShipClass(spacecraft.shipClass ?? 'explorer');
+    }
+  }, [spacecraft]);
+
+  useEffect(() => {
+    flightHandleRef.current?.setPropulsionMode(propulsionMode);
+  }, [propulsionMode]);
 
   // Sincronizar fundo/neblina suave conforme modo
   useEffect(() => {

@@ -80,6 +80,73 @@ export function sampleLocalTerrainHeight(
   return (n1 * 0.72 + n2 * 0.28 + crater * 0.35) * reliefAmplitude * blend;
 }
 
+export function sampleGeologyAwareTerrainHeight(
+  seed: number,
+  x: number,
+  z: number,
+  options?: {
+    reliefAmplitude?: number;
+    tectonicIndex?: number;
+    craterDensity?: number;
+    volcanismIndex?: number;
+    oceanCoveragePct?: number;
+    hasWaterPlane?: boolean;
+  },
+): number {
+  const dist = Math.hypot(x, z);
+  if (dist < 14) return 0;
+  const blend = Math.min(1, (dist - 14) / 14);
+
+  const tectonic = options?.tectonicIndex ?? 0.45;
+  const craters = options?.craterDensity ?? 0.3;
+  const volcanism = options?.volcanismIndex ?? 0.25;
+  const amp = (options?.reliefAmplitude ?? 1.85) * (0.75 + tectonic * 0.95);
+
+  const baseNoise = valueNoise3D(seed ^ 0x9e3779b9, x * 0.036, 0.4, z * 0.036) * 2 - 1;
+  const ridgeRaw = 1 - Math.abs(valueNoise3D(seed ^ 0x27d4eb2f, x * 0.065, 1.1, z * 0.065) * 2 - 1);
+  const ridge = (ridgeRaw - 0.5) * 2 * tectonic * 1.15;
+
+  // Crateras em bacia com borda elevada determinísticas
+  let craterDelta = 0;
+  if (craters > 0.15) {
+    for (let c = 0; c < 3; c++) {
+      const ca = hashCoords(seed ^ 0x45d9f3b, c, 1, 7) * Math.PI * 2;
+      const cd = 26 + hashCoords(seed ^ 0x45d9f3b, c, 2, 11) * 46;
+      const cx = Math.cos(ca) * cd;
+      const cz = Math.sin(ca) * cd;
+      const cr = 6.5 + hashCoords(seed ^ 0x45d9f3b, c, 3, 19) * 5.5;
+      const d = Math.hypot(x - cx, z - cz) / cr;
+      if (d < 1.35) {
+        const bowl = d < 1 ? -(1 - d * d) * 1.65 : 0;
+        const rim = Math.exp(-Math.pow((d - 1.0) * 5.5, 2)) * 0.85;
+        craterDelta += (bowl + rim) * craters;
+      }
+    }
+  }
+
+  // Cânions escavados ao longo de falhas tectônicas
+  let canyonDelta = 0;
+  if (tectonic > 0.35 && dist > 20) {
+    const canyonBand = Math.abs(valueNoise3D(seed ^ 0x165667b1, x * 0.025, 0.2, z * 0.025) * 2 - 1);
+    if (canyonBand < 0.14) {
+      const t = 1 - canyonBand / 0.14;
+      canyonDelta = -t * t * (1.5 + tectonic * 1.6);
+    }
+  }
+
+  const caldera = volcanism > 0.65 ? Math.max(0, ridgeRaw - 0.65) * volcanism * 2.4 : 0;
+
+  let h = (baseNoise * 0.68 + ridge * 0.35 + caldera) * amp * blend + (craterDelta + canyonDelta) * blend;
+
+  // Em planetas oceânicos procedurais (não arquipélago canônico), cria bacias submersas fora da ilha inicial
+  if (options?.hasWaterPlane && (options.oceanCoveragePct ?? 0) >= 35) {
+    const basin = Math.max(0, (dist - 32) / 38) * ((options.oceanCoveragePct ?? 40) / 100) * 2.6;
+    h -= basin * (0.55 + (1 - baseNoise) * 0.45);
+  }
+
+  return h;
+}
+
 export function samplePlanetSurface(
   seedNum: number,
   direction: PlanetDirection,

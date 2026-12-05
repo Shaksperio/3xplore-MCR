@@ -144,3 +144,74 @@ test('CNG safety floor forces compatibility mode on software WebGL and preserves
   assert.equal(migrated.schemaVersion, 3);
   assert.equal(migrated.discoveries[0].visibility, 'private');
 });
+
+import {
+  computeMcrBeta,
+  computeMcrGtcTernarySplit,
+  createInitialMcrDynamicalState,
+  DEFAULT_MCR_PARAMS,
+  MCR_EQUATION_RECONCILIATIONS,
+  simulateMcrCycles,
+} from './mcrMathKernel';
+
+test('MCR mathematical kernel validates all 7 axioms: ciclo, bounce a>0, continuidade, GTC 3 filhos, assimetria, determinismo e conservação', () => {
+  assert.equal(MCR_EQUATION_RECONCILIATIONS.length, 4);
+  assert.ok(
+    Math.abs(computeMcrBeta(DEFAULT_MCR_PARAMS) - 8 * Math.PI * DEFAULT_MCR_PARAMS.G * DEFAULT_MCR_PARAMS.alpha) < 1e-12,
+  );
+
+  // 1. Ciclo: universo fechado (k=+1) com torção repulsiva oscila continuamente por múltiplos bounces
+  const sim = simulateMcrCycles(30000, 0.001, DEFAULT_MCR_PARAMS, 1.18);
+  assert.ok(sim.final.bounceCount >= 2, `Expected >=2 bounces, got ${sim.final.bounceCount}`);
+  assert.ok(sim.final.cycleCount >= 3);
+
+  // 2. Bounce (a(t) > 0): fator de escala jamais colapsa à singularidade zero
+  for (const st of sim.trajectory) {
+    assert.ok(st.a > 0.05, `Scale factor collapsed to ${st.a}`);
+    assert.ok(Number.isFinite(st.theta));
+    assert.ok(Number.isFinite(st.rho));
+  }
+  assert.ok(sim.final.minScaleObserved > 0.05);
+  assert.ok(sim.final.maxScaleObserved > sim.final.minScaleObserved);
+
+  // 3. Continuidade: evolução suave em a(t), theta(t) e n(t) sem saltos ou NaNs
+  for (let i = 1; i < sim.trajectory.length; i++) {
+    const prev = sim.trajectory[i - 1];
+    const curr = sim.trajectory[i];
+    assert.ok(Math.abs(curr.a - prev.a) < 0.02);
+    const maxExpectedDeltaTheta = Math.max(Math.abs(prev.thetaDot), Math.abs(curr.thetaDot)) * 0.001 * 1.25 + 1e-3;
+    assert.ok(Math.abs(curr.theta - prev.theta) <= maxExpectedDeltaTheta);
+  }
+  assert.ok(sim.maxThetaResidual < 1e-3, `Theta derivative mismatch: ${sim.maxThetaResidual}`);
+
+  // 4. GTC 3 universos-filhos: apenas 3 ramos por evento GTC, jamais 2 ou 4
+  const mcr = createInitialMcrState();
+  const rootNode = mcr.universes[mcr.activeUniverseId];
+  const split = computeMcrGtcTernarySplit(rootNode.seed128, 2, DEFAULT_MCR_PARAMS);
+  assert.equal(split.length, 3);
+  assert.deepEqual(
+    split.map((s) => s.branchPolarization),
+    ['alfa-lumen', 'meta-equilibrio', 'beta-sombra'],
+  );
+
+  // 5. Assimetria: nenhum dos 3 universos-filhos possui parâmetros idênticos
+  assert.notEqual(split[0].alpha, split[1].alpha);
+  assert.notEqual(split[1].alpha, split[2].alpha);
+  assert.notEqual(split[0].n0, split[2].n0);
+  assert.notEqual(split[0].rho0, split[1].rho0);
+
+  // 6. Determinismo: mesma semente/estado inicial produz trajetória e GTC bit-idênticos
+  const simB = simulateMcrCycles(30000, 0.001, DEFAULT_MCR_PARAMS, 1.18);
+  assert.equal(sim.final.a, simB.final.a);
+  assert.equal(sim.final.theta, simB.final.theta);
+  assert.equal(sim.final.bounceCount, simB.final.bounceCount);
+  const splitB = computeMcrGtcTernarySplit(rootNode.seed128, 2, DEFAULT_MCR_PARAMS);
+  assert.deepEqual(split, splitB);
+
+  // 7. Conservação: resíduo de Friedmann 1 e desvio de continuidade permanecem limitados ao longo dos ciclos
+  const init0 = createInitialMcrDynamicalState(DEFAULT_MCR_PARAMS, 1.18, 'contracting');
+  assert.ok(init0.friedmannResidual < 1e-10);
+  assert.ok(sim.maxFriedmannResidual < 2e-2, `Friedmann residual too high: ${sim.maxFriedmannResidual}`);
+  assert.ok(sim.maxConservationDrift < 2e-2, `Conservation drift too high: ${sim.maxConservationDrift}`);
+});
+

@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import type { PlanetDefinition, StarSystemDefinition } from '../expansion/contracts';
 import {
+  buildPhysicsEnvironmentFromSystem,
+  createSpacecraftSimulationState,
+  stepSpacecraftPhysics,
+  syncSimWithSpacecraftMeta,
+  type PropulsionMode,
+  type SolidObstacleBody,
+  type SpacecraftSimulationState,
+} from '../space/spacecraftPhysics';
+import { createInitialSpacecraftState, type SpacecraftState } from '../space/spacecraftSystem';
+import {
   createAccretionDiskTexture,
   createNebulaCloudTexture,
   createPlanetOrbTexture,
@@ -15,17 +25,37 @@ export interface FlightSceneHandle {
   update: (
     dt: number,
     elapsed: number,
-    controlsState: { forward: number; yawInput: number; vertical: number; boost: boolean },
-  ) => { nearestPlanet: PlanetDefinition | null; nearestDist: number; speed: number };
+    controlsState: {
+      forward: number;
+      yawInput: number;
+      vertical: number;
+      boost: boolean;
+      brake?: boolean;
+    },
+  ) => {
+    nearestPlanet: PlanetDefinition | null;
+    nearestDist: number;
+    speed: number;
+    sim: SpacecraftSimulationState;
+  };
   resetShipNearPlanet: (planetId: string) => void;
+  syncSpacecraft: (spacecraft: SpacecraftState) => void;
+  setPropulsionMode: (mode: PropulsionMode) => void;
+  getSimulationState: () => SpacecraftSimulationState;
   dispose: () => void;
 }
 
+const _tmpVec = new THREE.Vector3();
+
 /**
- * Cena 3D de Voo Espacial Orbital dentro de um Sistema Estelar:
- * inclui estrelas brilhantes, nebulosas, buraco negro distante, planetas texturizados com anéis/luas e cinturão de asteroides.
+ * Cena 3D de Voo Espacial Orbital dentro de um Sistema Estelar com simulação física completa:
+ * gravidade multi-corpo (estrela, planetas, luas), inércia newtoniana, termodinâmica estelar,
+ * reentrada atmosférica, clima espacial/planetário, colisões contínuas com asteroides/estação/outras naves/detritos.
  */
-export function buildSpaceFlightScene(system: StarSystemDefinition): FlightSceneHandle {
+export function buildSpaceFlightScene(
+  system: StarSystemDefinition,
+  initialSpacecraft: SpacecraftState = createInitialSpacecraftState(),
+): FlightSceneHandle {
   const root = new THREE.Group();
   root.name = `flight:${system.id}`;
   const planetTargets: THREE.Object3D[] = [];
@@ -124,13 +154,46 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
   distantBh.add(bhDisk);
   root.add(distantBh);
 
-  // Estrela Central do Sistema + Coroa Brilhante
-  const centralStar = new THREE.Mesh(
-    new THREE.SphereGeometry(6.2, 24, 24),
-    new THREE.MeshBasicMaterial({ color: system.starColor }),
+  // Constelação & Cometa
+  const constellationPts = [
+    new THREE.Vector3(72, 34, -95),
+    new THREE.Vector3(84, 42, -88),
+    new THREE.Vector3(96, 36, -92),
+    new THREE.Vector3(92, 24, -104),
+    new THREE.Vector3(78, 26, -102),
+    new THREE.Vector3(72, 34, -95),
+  ];
+  root.add(
+    new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(constellationPts),
+      new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.45 }),
+    ),
   );
-  root.add(centralStar);
 
+  const cometGroup = new THREE.Group();
+  cometGroup.add(
+    new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 12), new THREE.MeshBasicMaterial({ color: 0xe0f2fe })),
+  );
+  const cometTail = new THREE.Mesh(
+    new THREE.ConeGeometry(1.1, 10.5, 14, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  cometTail.position.set(5.2, 0.8, 0);
+  cometTail.rotation.z = -Math.PI * 0.45;
+  cometGroup.add(cometTail);
+  cometGroup.position.set(-48, 12, 46);
+  root.add(cometGroup);
+
+  // Estrela Central + Coroa
+  root.add(
+    new THREE.Mesh(new THREE.SphereGeometry(6.2, 24, 24), new THREE.MeshBasicMaterial({ color: system.starColor })),
+  );
   let starCorona: THREE.Sprite | null = null;
   if (starGlowTex) {
     starCorona = new THREE.Sprite(
@@ -147,15 +210,24 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
     root.add(starCorona);
   }
 
+  // Ambiente físico base do sistema estelar
+  const physEnv = buildPhysicsEnvironmentFromSystem(system, 0);
+
   // Planetas e Luas orbitando no espaço navegável
-  const planetNodes: Array<{ mesh: THREE.Mesh; moonPivot?: THREE.Group; planet: PlanetDefinition }> = [];
+  const planetNodes: Array<{
+    mesh: THREE.Mesh;
+    moonPivot?: THREE.Group;
+    moonMesh?: THREE.Mesh;
+    planet: PlanetDefinition;
+    moonObstacle?: SolidObstacleBody;
+  }> = [];
+
   system.planets.forEach((p, idx) => {
     const dist = 24 + idx * 20;
     const angle = (p.seed % 628) / 100;
     const px = Math.cos(angle) * dist;
     const pz = Math.sin(angle) * dist;
 
-    // Trilha orbital visível ao redor da estrela
     const orbitRing = new THREE.Mesh(
       new THREE.RingGeometry(dist - 0.1, dist + 0.1, 72),
       new THREE.MeshBasicMaterial({
@@ -190,18 +262,49 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
     planetTargets.push(mesh);
 
     let moonPivot: THREE.Group | undefined;
+    let moonMesh: THREE.Mesh | undefined;
+    let moonObstacle: SolidObstacleBody | undefined;
     if (!p.isMoon) {
       moonPivot = new THREE.Group();
       mesh.add(moonPivot);
-      const moon = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 0.24, 14, 12),
+      const moonRadius = radius * 0.24;
+      moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(moonRadius, 14, 12),
         new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 }),
       );
-      moon.position.set(radius * 1.85, 0.8, 0);
-      moonPivot.add(moon);
+      moonMesh.position.set(radius * 1.85, 0.8, 0);
+      moonPivot.add(moonMesh);
+
+      moonObstacle = {
+        id: `obs-moon:${p.id}`,
+        name: `Lua de ${p.name}`,
+        kind: 'moon',
+        x: px + radius * 1.85,
+        y: mesh.position.y + 0.8,
+        z: pz,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        radius: moonRadius,
+        massKg: 7.34e22,
+        materialHardness: 1.5,
+      };
+      physEnv.obstacles.push(moonObstacle);
+      physEnv.gravBodies.push({
+        id: `grav-moon:${p.id}`,
+        name: `Lua de ${p.name}`,
+        kind: 'moon',
+        x: moonObstacle.x,
+        y: moonObstacle.y,
+        z: moonObstacle.z,
+        radius: moonRadius,
+        massKg: 7.34e22,
+        muScene: 24,
+        gravityG: 0.17,
+      });
     }
 
-    planetNodes.push({ mesh, moonPivot, planet: p });
+    planetNodes.push({ mesh, moonPivot, moonMesh, planet: p, moonObstacle });
 
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(radius * 1.28, radius * 1.75, 42),
@@ -216,25 +319,69 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
     mesh.add(ring);
   });
 
-  // Cinturão de Asteroides Espaciais
+  // Cinturão de Asteroides Espaciais com colisores sólidos
   const asteroidGeo = new THREE.DodecahedronGeometry(0.85, 0);
   const asteroidMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
     roughness: 0.9,
     metalness: 0.18,
   });
-  const asteroids: THREE.Mesh[] = [];
+  const asteroids: Array<{ mesh: THREE.Mesh; obstacle: SolidObstacleBody; orbitR: number; baseA: number; speedA: number }> = [];
   for (let i = 0; i < 48; i++) {
     const ast = new THREE.Mesh(asteroidGeo, asteroidMat);
     const r = 16 + (i % 15) * 4.5;
     const a = i * 0.85;
-    ast.position.set(Math.cos(a) * r, ((i % 7) - 3) * 2.4, Math.sin(a) * r);
-    ast.scale.setScalar(0.6 + (i % 5) * 0.35);
+    const sc = 0.6 + (i % 5) * 0.35;
+    const py = ((i % 7) - 3) * 2.4;
+    ast.position.set(Math.cos(a) * r, py, Math.sin(a) * r);
+    ast.scale.setScalar(sc);
     root.add(ast);
-    asteroids.push(ast);
+
+    const obs: SolidObstacleBody = {
+      id: `obs-ast:${i}`,
+      name: `Asteroide Cinturão #${i + 1}`,
+      kind: i % 8 === 0 ? 'meteorite' : 'asteroid',
+      x: ast.position.x,
+      y: py,
+      z: ast.position.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      radius: 0.85 * sc,
+      massKg: Math.round(12_000 * Math.pow(sc, 3)),
+      materialHardness: 1.35,
+    };
+    physEnv.obstacles.push(obs);
+    asteroids.push({ mesh: ast, obstacle: obs, orbitR: r, baseA: a, speedA: 0.028 / Math.sqrt(r * 0.1) });
   }
 
-  // Estação Orbital Estilo NASA ISS / Lunar Gateway (Hard Sci-Fi)
+  // Campo de Destroços Espaciais (colisores pequenos)
+  const debrisGeo = new THREE.BoxGeometry(0.42, 0.24, 0.65);
+  const debrisMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.4 });
+  for (let i = 0; i < 12; i++) {
+    const deb = new THREE.Mesh(debrisGeo, debrisMat);
+    const a = i * 0.52 + 0.3;
+    const r = 29 + (i % 4) * 5;
+    deb.position.set(Math.cos(a) * r, ((i % 3) - 1) * 1.6, Math.sin(a) * r);
+    deb.rotation.set(i, i * 0.7, 0);
+    root.add(deb);
+    physEnv.obstacles.push({
+      id: `obs-debris:${i}`,
+      name: `Detrito Orbital #${i + 1}`,
+      kind: 'debris',
+      x: deb.position.x,
+      y: deb.position.y,
+      z: deb.position.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      radius: 0.65,
+      massKg: 950,
+      materialHardness: 0.75,
+    });
+  }
+
+  // Estação Orbital Estilo NASA ISS / Lunar Gateway (colisor sólido)
   const gatewayGroup = new THREE.Group();
   const anchorNode = planetNodes[0];
   if (anchorNode) {
@@ -254,8 +401,7 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
     metalness: 0.65,
     roughness: 0.22,
   });
-  const truss = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.35, 0.35), trussMat);
-  gatewayGroup.add(truss);
+  gatewayGroup.add(new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.35, 0.35), trussMat));
   const habModule = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 2.8, 14), trussMat);
   habModule.rotation.x = Math.PI / 2;
   gatewayGroup.add(habModule);
@@ -271,24 +417,81 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
   }
   root.add(gatewayGroup);
 
-  // Nave Pilotável
-  const ship = new SpaceshipRig(2);
+  physEnv.obstacles.push({
+    id: 'obs-station:gateway',
+    name: 'Estação Orbital Gateway-ISS',
+    kind: 'station',
+    x: gatewayGroup.position.x,
+    y: gatewayGroup.position.y,
+    z: gatewayGroup.position.z,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    radius: 3.4,
+    massKg: 420_000,
+    materialHardness: 1.75,
+  });
+
+  // Nave Aliada/Patrulha Cowila em órbita (outra nave com colisor sólido móvel)
+  const patrolRig = new SpaceshipRig(2, 'heavy');
+  patrolRig.setLandingGearVisible(false);
+  patrolRig.root.scale.setScalar(0.9);
+  root.add(patrolRig.root);
+  const patrolObstacle: SolidObstacleBody = {
+    id: 'obs-ship:cowila-patrol',
+    name: 'Cargueiro Cowila Delta-V',
+    kind: 'ship',
+    x: 34,
+    y: 2,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    radius: 2.1,
+    massKg: 82_000,
+    materialHardness: 1.45,
+  };
+  physEnv.obstacles.push(patrolObstacle);
+
+  // Nave Pilotável do Jogador
+  let activeSpacecraftMeta = initialSpacecraft;
+  const ship = new SpaceshipRig(
+    initialSpacecraft.tierLevel,
+    initialSpacecraft.shipClass ?? 'explorer',
+  );
   ship.setLandingGearVisible(false);
   root.add(ship.root);
 
-  let shipYaw = 0;
-  let shipSpeed = 12;
+  const sim = createSpacecraftSimulationState(initialSpacecraft, {
+    x: 0,
+    y: 2,
+    z: 35,
+    yaw: Math.PI,
+  });
 
   const resetShipNearPlanet = (planetId: string) => {
     const found = planetNodes.find((n) => n.planet.id === planetId) ?? planetNodes[0];
     if (found) {
-      ship.root.position.set(found.mesh.position.x, found.mesh.position.y + 1.5, found.mesh.position.z + 11);
-      shipYaw = Math.PI;
+      const r = found.planet.isMoon ? 2.6 : 4.2 + (found.planet.seed % 3) * 0.7;
+      sim.x = found.mesh.position.x;
+      sim.y = found.mesh.position.y + 1.4;
+      sim.z = found.mesh.position.z + r + 8.5;
+      sim.yaw = Math.PI;
+      // Velocidade orbital tangencial inicial suave para entrar em órbita natural ao decolar
+      sim.vx = 2.6;
+      sim.vy = 0;
+      sim.vz = -4.2;
     } else {
-      ship.root.position.set(0, 2, 18);
-      shipYaw = Math.PI;
+      sim.x = 0;
+      sim.y = 2;
+      sim.z = 32;
+      sim.yaw = Math.PI;
+      sim.vx = 0;
+      sim.vy = 0;
+      sim.vz = -6;
     }
-    shipSpeed = 10;
+    ship.root.position.set(sim.x, sim.y, sim.z);
+    ship.root.rotation.y = sim.yaw;
   };
 
   resetShipNearPlanet(system.planets[0]?.id ?? '');
@@ -298,77 +501,136 @@ export function buildSpaceFlightScene(system: StarSystemDefinition): FlightScene
     ship,
     planetTargets,
     resetShipNearPlanet,
+    syncSpacecraft(nextMeta) {
+      activeSpacecraftMeta = nextMeta;
+      const cls = nextMeta.shipClass ?? 'explorer';
+      if (ship.getShipClass() !== cls) {
+        ship.setShipClass(cls);
+      }
+      syncSimWithSpacecraftMeta(sim, nextMeta);
+    },
+    setPropulsionMode(mode) {
+      sim.propulsionMode = mode;
+    },
+    getSimulationState() {
+      return sim;
+    },
     update(dt, elapsed, controlsState) {
-      shipYaw -= controlsState.yawInput * 1.9 * dt;
-      const targetSpeed = controlsState.boost
-        ? 34
-        : controlsState.forward > 0
-          ? 22
-          : controlsState.forward < 0
-            ? 4
-            : 11;
-      shipSpeed = THREE.MathUtils.lerp(shipSpeed, targetSpeed, 1 - Math.exp(-4 * dt));
+      physEnv.elapsedSec = elapsed;
 
-      let vx = Math.sin(shipYaw) * shipSpeed;
-      let vz = Math.cos(shipYaw) * shipSpeed;
-
-      // Atração gravitacional orbital sutil proporcional à gravidade do planeta próximo
-      let nearestPlanet: PlanetDefinition | null = null;
-      let nearestDist = Infinity;
+      // Atualiza rotação planetária & posição real das luas
       for (const node of planetNodes) {
         node.mesh.rotation.y += 0.14 * dt;
-        if (node.moonPivot) {
+        if (node.moonPivot && node.moonMesh && node.moonObstacle) {
           node.moonPivot.rotation.y += 0.55 * dt;
-        }
-        const dx = node.mesh.position.x - ship.root.position.x;
-        const dy = node.mesh.position.y - ship.root.position.y;
-        const dz = node.mesh.position.z - ship.root.position.z;
-        const d = Math.hypot(dx, dy, dz);
-        if (d > 5.2 && d < 28) {
-          const gPull = ((node.planet.gravityG ?? 1.0) * 14) / (d * d);
-          vx += (dx / d) * gPull * 4.5;
-          vz += (dz / d) * gPull * 4.5;
-        }
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestPlanet = node.planet;
+          node.moonMesh.getWorldPosition(_tmpVec);
+          node.moonObstacle.x = _tmpVec.x;
+          node.moonObstacle.y = _tmpVec.y;
+          node.moonObstacle.z = _tmpVec.z;
+          const gravMoon = physEnv.gravBodies.find((g) => g.id === `grav-moon:${node.planet.id}`);
+          if (gravMoon) {
+            gravMoon.x = _tmpVec.x;
+            gravMoon.y = _tmpVec.y;
+            gravMoon.z = _tmpVec.z;
+          }
         }
       }
 
+      // Atualiza asteroides em órbita lenta
+      for (let i = 0; i < asteroids.length; i++) {
+        const item = asteroids[i];
+        item.mesh.rotation.x += 0.25 * dt;
+        item.mesh.rotation.y += 0.35 * dt;
+        const angle = item.baseA + elapsed * item.speedA;
+        const nx = Math.cos(angle) * item.orbitR;
+        const nz = Math.sin(angle) * item.orbitR;
+        item.obstacle.vx = (nx - item.mesh.position.x) / Math.max(0.001, dt);
+        item.obstacle.vz = (nz - item.mesh.position.z) / Math.max(0.001, dt);
+        item.mesh.position.x = nx;
+        item.mesh.position.z = nz;
+        item.obstacle.x = nx;
+        item.obstacle.z = nz;
+      }
+
+      // Atualiza nave de patrulha Cowila
+      const pAngle = elapsed * 0.11;
+      const px = Math.cos(pAngle) * 34;
+      const pz = Math.sin(pAngle) * 34;
+      patrolObstacle.vx = -Math.sin(pAngle) * 34 * 0.11;
+      patrolObstacle.vz = Math.cos(pAngle) * 34 * 0.11;
+      patrolObstacle.x = px;
+      patrolObstacle.y = 2.5 + Math.sin(elapsed * 0.4) * 1.2;
+      patrolObstacle.z = pz;
+      patrolRig.root.position.set(patrolObstacle.x, patrolObstacle.y, patrolObstacle.z);
+      patrolRig.root.rotation.y = -pAngle;
+      patrolRig.setThrusters(true, 0.55, elapsed);
+
+      // Passo de Física Completa da Nave
+      stepSpacecraftPhysics(
+        sim,
+        physEnv,
+        controlsState,
+        dt,
+        activeSpacecraftMeta.unlockedTechIds,
+      );
+
+      // Limite macio de fronteira do sistema (rebate suavemente para não perder a câmera no infinito)
+      if (Math.hypot(sim.x, sim.z) > 125) {
+        const scale = 125 / Math.hypot(sim.x, sim.z);
+        sim.x *= scale;
+        sim.z *= scale;
+        sim.vx *= -0.5;
+        sim.vz *= -0.5;
+      }
+      sim.y = THREE.MathUtils.clamp(sim.y, -28, 34);
+
+      ship.root.position.set(sim.x, sim.y, sim.z);
+      ship.root.rotation.y = sim.yaw;
+      ship.root.rotation.z = sim.rollBank;
+      ship.root.rotation.x = sim.pitchBank;
+
+      const thrustersFiring = !sim.destroyed && !sim.isDriftingNoFuel && sim.throttle > 0.05;
+      ship.setThrusters(thrustersFiring, sim.throttle, elapsed);
+
+      const thermalGlow =
+        sim.hullTempK > 450 ? THREE.MathUtils.clamp((sim.hullTempK - 450) / 1100, 0, 1) : 0;
+      ship.setPhysicalEffects({
+        thermalGlow,
+        reentryIntensity: sim.reentryIntensity,
+        frostIntensity: sim.frostIntensity,
+        fireIntensity: sim.fireIntensity,
+        shieldImpactFlash: sim.shieldImpactFlash,
+        explosionFlash: sim.explosionFlash,
+        destroyed: sim.destroyed,
+        elapsed,
+      });
+
       gatewayGroup.rotation.y = elapsed * 0.12;
-
-      ship.root.position.x = THREE.MathUtils.clamp(ship.root.position.x + vx * dt, -110, 110);
-      ship.root.position.z = THREE.MathUtils.clamp(ship.root.position.z + vz * dt, -110, 110);
-      ship.root.position.y = THREE.MathUtils.clamp(
-        ship.root.position.y + controlsState.vertical * 12 * dt,
-        -18,
-        24,
-      );
-      ship.root.rotation.y = shipYaw;
-      ship.root.rotation.z = THREE.MathUtils.lerp(
-        ship.root.rotation.z,
-        -controlsState.yawInput * 0.42,
-        1 - Math.exp(-6 * dt),
-      );
-
-      ship.setThrusters(shipSpeed > 5, shipSpeed / 34, elapsed);
       bhDisk.rotation.z = -elapsed * 1.1;
       if (starCorona) {
         const s = 24 + Math.sin(elapsed * 2.1) * 1.4;
         starCorona.scale.set(s, s, 1);
       }
 
-      for (let i = 0; i < asteroids.length; i++) {
-        asteroids[i].rotation.x += 0.25 * dt;
-        asteroids[i].rotation.y += 0.35 * dt;
-      }
+      const cometAngle = elapsed * 0.16;
+      cometGroup.position.set(
+        Math.cos(cometAngle) * 56,
+        10 + Math.sin(cometAngle * 2) * 3.5,
+        Math.sin(cometAngle) * 56,
+      );
+      cometGroup.rotation.y = -cometAngle;
 
-      return { nearestPlanet, nearestDist, speed: shipSpeed };
+      return {
+        nearestPlanet: sim.nearestPlanet,
+        nearestDist: sim.nearestBodyDistUnits,
+        speed: sim.speedUnitsS,
+        sim,
+      };
     },
     dispose() {
       disposableTextures.forEach((t) => t.dispose());
       root.traverse((obj) => {
-        const m = obj as THREE.Mesh | THREE.Points | THREE.Sprite;
+        const m = obj as THREE.Mesh | THREE.Points | THREE.Line | THREE.Sprite;
         if ('geometry' in m && m.geometry) m.geometry.dispose();
         if (m.material) {
           if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());

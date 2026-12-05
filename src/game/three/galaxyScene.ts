@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type {
   AutonomousAstroRecord,
   DeepSpaceCatalogObject,
+  NasaSpacecraftProbe,
   PlanetDefinition,
   SpaceTrackableTarget,
   StarSystemDefinition,
@@ -12,11 +13,56 @@ import {
   type SpatialSeekCandidate,
 } from '../space/deepSpaceCatalog';
 import {
+  daysSinceJ2000,
+  evaluateKeplerianState,
+  sampleKeplerianOrbitCurve,
+} from '../space/keplerianPhysics';
+import { NASA_EYES_SPACECRAFT_PROBES } from '../space/nasaAstrophysics';
+import {
   createAccretionDiskTexture,
   createNebulaCloudTexture,
   createPlanetOrbTexture,
   createStarGlowTexture,
 } from './proceduralTextures';
+
+function auToVisualRadius(au: number | undefined, fallbackIdx: number): number {
+  if (au === undefined || au <= 0) {
+    return 3.2 + fallbackIdx * 2.15;
+  }
+  return 2.6 + Math.pow(Math.max(0.015, au), 0.34) * 3.1 + fallbackIdx * 0.28;
+}
+
+function buildProbeMesh(probe: NasaSpacecraftProbe): THREE.Group {
+  const g = new THREE.Group();
+  const foilMat = new THREE.MeshStandardMaterial({
+    color: probe.colorHex,
+    emissive: probe.colorHex,
+    emissiveIntensity: 0.55,
+    metalness: 0.78,
+    roughness: 0.28,
+  });
+  const panelMat = new THREE.MeshStandardMaterial({
+    color: 0x1d4ed8,
+    emissive: 0x1e40af,
+    emissiveIntensity: 0.35,
+    metalness: 0.65,
+    roughness: 0.32,
+  });
+  const bus = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), foilMat);
+  g.add(bus);
+
+  const dish = new THREE.Mesh(
+    new THREE.ConeGeometry(0.36, 0.18, 12, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.85, roughness: 0.22, side: THREE.DoubleSide }),
+  );
+  dish.position.y = 0.22;
+  dish.rotation.x = Math.PI;
+  g.add(dish);
+
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.04, 0.28), panelMat);
+  g.add(wing);
+  return g;
+}
 
 export interface GalaxySceneHandle {
   root: THREE.Group;
@@ -29,7 +75,7 @@ export interface GalaxySceneHandle {
     maxAngularRad?: number,
   ) => { target: SpaceTrackableTarget; worldPos: THREE.Vector3; radius: number } | null;
   setTrackedTarget: (target: SpaceTrackableTarget | null) => void;
-  update: (elapsed: number, activeWorldId: string) => void;
+  update: (elapsed: number, activeWorldId: string, simDaysJ2000?: number) => void;
   dispose: () => void;
 }
 
@@ -570,8 +616,8 @@ export function buildGalaxyMapScene(
     quasars.push(qGroup);
   }
 
-  // 4b. Astros Profundos gerados automaticamente pelo motor 2^64 (Quasares, Buracos Negros, Nebulosas, Pulsares)
-  for (let i = 0; i < Math.min(8, autonomousAstros.length); i++) {
+  // 4b. Astros Profundos gerados automaticamente pelo motor 2^64 (Quasares, Buracos Negros/Brancos, Constelações, Cometas, Meteoros, Nebulosas, Pulsares)
+  for (let i = 0; i < Math.min(20, autonomousAstros.length); i++) {
     const astro = autonomousAstros[i];
     const aGroup = new THREE.Group();
     aGroup.position.set(astro.coordinates.x, astro.coordinates.y, astro.coordinates.z);
@@ -622,6 +668,148 @@ export function buildGalaxyMapScene(
       );
       disk.rotation.x = Math.PI * 0.4;
       aGroup.add(disk);
+      quasars.push(aGroup);
+    } else if (astro.kind === 'white-hole') {
+      aGroup.add(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(0.95, 16, 12),
+          new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
+        ),
+      );
+      const outRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.1, 2.9, 32),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      outRing.rotation.x = Math.PI * 0.38;
+      aGroup.add(outRing);
+      const jetMat = new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const jetUp = new THREE.Mesh(new THREE.ConeGeometry(0.45, 5.2, 12, 1, true), jetMat);
+      jetUp.position.y = 2.8;
+      aGroup.add(jetUp);
+      const jetDown = new THREE.Mesh(new THREE.ConeGeometry(0.45, 5.2, 12, 1, true), jetMat);
+      jetDown.position.y = -2.8;
+      jetDown.rotation.x = Math.PI;
+      aGroup.add(jetDown);
+      if (starGlowTex) {
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: starGlowTex,
+            color: 0xe0f2fe,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        sp.scale.set(6.5, 6.5, 1);
+        aGroup.add(sp);
+      }
+      quasars.push(aGroup);
+    } else if (astro.kind === 'constellation') {
+      const nodes =
+        astro.constellationStars && astro.constellationStars.length >= 3
+          ? astro.constellationStars
+          : [
+              { x: -1.8, y: 0.5, z: -0.6 },
+              { x: -0.4, y: 1.4, z: 0.7 },
+              { x: 1.2, y: 0.8, z: 1.1 },
+              { x: 1.9, y: -0.6, z: -0.5 },
+              { x: 0.1, y: -1.3, z: -1.2 },
+            ];
+      const linePts = nodes.map((pt) => new THREE.Vector3(pt.x, pt.y, pt.z));
+      linePts.push(linePts[0].clone());
+      const cLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(linePts),
+        new THREE.LineBasicMaterial({
+          color: astro.colorHex,
+          transparent: true,
+          opacity: 0.82,
+        }),
+      );
+      aGroup.add(cLine);
+      for (const pt of nodes) {
+        const nodeStar = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 10, 8),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+        );
+        nodeStar.position.set(pt.x, pt.y, pt.z);
+        aGroup.add(nodeStar);
+      }
+      extraSpinningGroups.push(aGroup);
+    } else if (astro.kind === 'comet') {
+      aGroup.add(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 12, 10),
+          new THREE.MeshBasicMaterial({ color: 0xecfeff }),
+        ),
+      );
+      const tail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.65, 5.6, 12, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: astro.colorHex,
+          transparent: true,
+          opacity: 0.52,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      tail.position.set(2.4, 0.9, 0);
+      tail.rotation.z = -Math.PI * 0.42;
+      aGroup.add(tail);
+      if (starGlowTex) {
+        const coma = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: starGlowTex,
+            color: astro.colorHex,
+            transparent: true,
+            opacity: 0.85,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        coma.scale.set(4.2, 4.2, 1);
+        aGroup.add(coma);
+      }
+      quasars.push(aGroup);
+    } else if (astro.kind === 'meteor') {
+      const meteorMat = new THREE.MeshStandardMaterial({
+        color: 0xfb923c,
+        emissive: 0xea580c,
+        emissiveIntensity: 0.45,
+        roughness: 0.85,
+      });
+      const streakPts: THREE.Vector3[] = [];
+      for (let m = 0; m < 5; m++) {
+        const ox = (m - 2) * 0.72;
+        const oy = ((m % 3) - 1) * 0.55;
+        const oz = ((m % 2) - 0.5) * 0.9;
+        const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24 + (m % 2) * 0.08, 0), meteorMat);
+        rock.position.set(ox, oy, oz);
+        aGroup.add(rock);
+        streakPts.push(
+          new THREE.Vector3(ox, oy, oz),
+          new THREE.Vector3(ox + 1.8, oy + 0.65, oz - 0.5),
+        );
+      }
+      aGroup.add(
+        new THREE.LineSegments(
+          new THREE.BufferGeometry().setFromPoints(streakPts),
+          new THREE.LineBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.72 }),
+        ),
+      );
       quasars.push(aGroup);
     } else if (astro.kind === 'nebula' && nebulaTextures.length > 0) {
       const sp = new THREE.Sprite(
@@ -690,17 +878,26 @@ export function buildGalaxyMapScene(
   const laneMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.36 });
   root.add(new THREE.LineSegments(laneGeo, laneMat));
 
-  // 6. Sistemas Estelares com Estrela, Nomes + Coordenadas, Órbitas e Planetas
+  // 6. Sistemas Estelares com Estrela, Nomes + Coordenadas, Órbitas Keplerianas 3D e Planetas
   const planetOrbiters: Array<{
-    pivot: THREE.Group;
+    pivot?: THREE.Group;
     speed: number;
+    visualA: number;
+    stellarMassSolar: number;
     mesh: THREE.Mesh;
     moonPivot?: THREE.Group;
     planet: PlanetDefinition;
   }> = [];
+  const probeOrbiters: Array<{
+    group: THREE.Group;
+    visualA: number;
+    probe: NasaSpacecraftProbe;
+    sys: StarSystemDefinition;
+  }> = [];
   const starHalos: THREE.Sprite[] = [];
   const systemPositionMap = new Map<string, THREE.Vector3>();
   let currentSystemBeacon: THREE.Mesh | null = null;
+  const initialDaysJ2000 = daysSinceJ2000(Date.now());
 
   for (const sys of systems) {
     const isCurrentSystem =
@@ -709,6 +906,10 @@ export function buildGalaxyMapScene(
     sysGroup.position.set(sys.coordinates.x, sys.coordinates.y, sys.coordinates.z);
     systemPositionMap.set(sys.id, sysGroup.position.clone());
     root.add(sysGroup);
+
+    const stellarMassSolar = sys.stellarLuminosityLsun
+      ? Math.max(0.08, Math.pow(sys.stellarLuminosityLsun, 0.28))
+      : 1.0;
 
     const starMesh = new THREE.Mesh(
       new THREE.SphereGeometry(isCurrentSystem ? 1.7 : 1.45, 24, 20),
@@ -770,29 +971,7 @@ export function buildGalaxyMapScene(
     }
 
     sys.planets.forEach((planet, pIdx) => {
-      const orbitR = 3.2 + pIdx * 2.15;
-      const orbitPlane = new THREE.Group();
-      const incRad = THREE.MathUtils.degToRad((planet.orbitalInclinationDeg ?? 0) * 1.8);
-      orbitPlane.rotation.set(incRad, 0, incRad * 0.45);
-      sysGroup.add(orbitPlane);
-
-      const orbitGeo = new THREE.RingGeometry(orbitR - 0.045, orbitR + 0.045, 64);
-      orbitGeo.rotateX(-Math.PI / 2);
-      const orbitRing = new THREE.Mesh(
-        orbitGeo,
-        new THREE.MeshBasicMaterial({
-          color: planet.id === activeWorldId ? 0x38bdf8 : sys.universeLayer === 'nasa-real' ? 0x34d399 : 0x64748b,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: planet.id === activeWorldId ? 0.85 : 0.45,
-        }),
-      );
-      orbitPlane.add(orbitRing);
-
-      const pivot = new THREE.Group();
-      pivot.rotation.y = (planet.seed % 628) / 100;
-      orbitPlane.add(pivot);
-
+      const visualA = auToVisualRadius(planet.keplerian?.semiMajorAxisAu ?? planet.distanceAu, pIdx);
       const orbTex = createPlanetOrbTexture(
         planet.palette.groundAccent,
         planet.palette.crystalEmissive,
@@ -800,7 +979,7 @@ export function buildGalaxyMapScene(
       );
       if (orbTex) disposableTextures.push(orbTex);
 
-      const pRadius = planet.isMoon ? 0.58 : 0.82 + (pIdx % 2) * 0.22;
+      const pRadius = planet.isMoon ? 0.42 : 0.76 + (pIdx % 2) * 0.2;
       const pMesh = new THREE.Mesh(
         new THREE.SphereGeometry(pRadius, 24, 18),
         new THREE.MeshStandardMaterial({
@@ -812,16 +991,65 @@ export function buildGalaxyMapScene(
           metalness: 0.16,
         }),
       );
-      pMesh.position.set(orbitR, 0, 0);
       pMesh.userData.planetDef = planet;
       pMesh.userData.starSystem = sys;
-      pivot.add(pMesh);
       clickTargets.push(pMesh);
+
+      let pivot: THREE.Group | undefined;
+      if (planet.keplerian) {
+        const pts = sampleKeplerianOrbitCurve(planet.keplerian, visualA, 72).map(
+          (v) => new THREE.Vector3(v.x, v.y, v.z),
+        );
+        const orbitGeo = new THREE.BufferGeometry().setFromPoints(pts);
+        const orbitLine = new THREE.LineLoop(
+          orbitGeo,
+          new THREE.LineBasicMaterial({
+            color:
+              planet.id === activeWorldId
+                ? 0x38bdf8
+                : sys.universeLayer === 'nasa-real'
+                  ? 0x34d399
+                  : 0x64748b,
+            transparent: true,
+            opacity: planet.id === activeWorldId ? 0.88 : 0.46,
+          }),
+        );
+        sysGroup.add(orbitLine);
+
+        const initPos = evaluateKeplerianState(planet.keplerian, initialDaysJ2000, stellarMassSolar, visualA);
+        pMesh.position.set(initPos.x, initPos.y, initPos.z);
+        sysGroup.add(pMesh);
+      } else {
+        const orbitPlane = new THREE.Group();
+        const incRad = THREE.MathUtils.degToRad((planet.orbitalInclinationDeg ?? 0) * 1.8);
+        orbitPlane.rotation.set(incRad, 0, incRad * 0.45);
+        sysGroup.add(orbitPlane);
+
+        const orbitGeo = new THREE.RingGeometry(visualA - 0.045, visualA + 0.045, 64);
+        orbitGeo.rotateX(-Math.PI / 2);
+        orbitPlane.add(
+          new THREE.Mesh(
+            orbitGeo,
+            new THREE.MeshBasicMaterial({
+              color: planet.id === activeWorldId ? 0x38bdf8 : sys.universeLayer === 'nasa-real' ? 0x34d399 : 0x64748b,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: planet.id === activeWorldId ? 0.85 : 0.45,
+            }),
+          ),
+        );
+
+        pivot = new THREE.Group();
+        pivot.rotation.y = (planet.seed % 628) / 100;
+        orbitPlane.add(pivot);
+        pMesh.position.set(visualA, 0, 0);
+        pivot.add(pMesh);
+      }
 
       if (isCurrentSystem || sys.universeLayer === 'nasa-real' || planet.id === activeWorldId) {
         const pLabel = createSpaceLabelSprite(
           planet.id === activeWorldId ? `${planet.name} ★ NAVE` : planet.name,
-          `${planet.glyphAddress} · ${(planet.distanceAu ?? 1).toFixed(2)} UA · ${(planet.gravityG ?? 1).toFixed(2)}g`,
+          `${planet.naifId ?? planet.glyphAddress} · ${(planet.distanceAu ?? 1).toFixed(2)} UA`,
           planet.id === activeWorldId ? '#38bdf8' : '#a5f3fc',
           disposableTextures,
           4.8,
@@ -832,8 +1060,11 @@ export function buildGalaxyMapScene(
         }
       }
 
-      // Anéis planetários em mundos selecionados
-      if (!planet.isMoon && (planet.seed % 3 === 0 || planet.biome === 'crystal-archipelago')) {
+      // Anéis planetários em mundos selecionados ou Saturno/Urano
+      if (
+        !planet.isMoon &&
+        (planet.id === 'nasa-saturn' || planet.id === 'nasa-uranus' || planet.seed % 3 === 0 || planet.biome === 'crystal-archipelago')
+      ) {
         const pRing = new THREE.Mesh(
           new THREE.RingGeometry(pRadius * 1.35, pRadius * 2.05, 36),
           new THREE.MeshBasicMaterial({
@@ -863,11 +1094,60 @@ export function buildGalaxyMapScene(
       planetOrbiters.push({
         pivot,
         speed: planet.orbitSpeed * 1.35,
+        visualA,
+        stellarMassSolar,
         mesh: pMesh,
         moonPivot,
         planet,
       });
     });
+
+    // Sondas espaciais ativas da NASA (Eyes on the Solar System)
+    if (sys.id === 'sys-nasa-solar') {
+      NASA_EYES_SPACECRAFT_PROBES.forEach((probe, prIdx) => {
+        const visualA = auToVisualRadius(probe.keplerian.semiMajorAxisAu, prIdx * 0.35);
+        const pts = sampleKeplerianOrbitCurve(probe.keplerian, visualA, 56).map(
+          (v) => new THREE.Vector3(v.x, v.y, v.z),
+        );
+        const pOrbitLine = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({
+            color: probe.colorHex,
+            transparent: true,
+            opacity: 0.34,
+          }),
+        );
+        sysGroup.add(pOrbitLine);
+
+        const probeGroup = buildProbeMesh(probe);
+        const initSt = evaluateKeplerianState(probe.keplerian, initialDaysJ2000, 1.0, visualA);
+        probeGroup.position.set(initSt.x, initSt.y, initSt.z);
+        sysGroup.add(probeGroup);
+
+        const hitSphere = new THREE.Mesh(
+          new THREE.SphereGeometry(0.95, 10, 8),
+          new THREE.MeshBasicMaterial({ color: probe.colorHex, transparent: true, opacity: 0.08, depthWrite: false }),
+        );
+        hitSphere.userData.nasaProbe = probe;
+        hitSphere.userData.starSystem = sys;
+        probeGroup.add(hitSphere);
+        clickTargets.push(hitSphere);
+
+        const prLabel = createSpaceLabelSprite(
+          probe.name,
+          `NAIF ${probe.naifId} · ${probe.dsnStation}`,
+          `#${probe.colorHex.toString(16).padStart(6, '0')}`,
+          disposableTextures,
+          4.4,
+        );
+        if (prLabel) {
+          prLabel.position.set(0, 1.15, 0);
+          probeGroup.add(prLabel);
+        }
+
+        probeOrbiters.push({ group: probeGroup, visualA, probe, sys });
+      });
+    }
   }
 
   // Marcador giratório da Nave Alfa em órbita do planeta atual
@@ -927,6 +1207,10 @@ export function buildGalaxyMapScene(
   for (const orb of planetOrbiters) {
     planetOrbiterMap.set(orb.planet.id, orb);
   }
+  const probeOrbiterMap = new Map<string, (typeof probeOrbiters)[number]>();
+  for (const pr of probeOrbiters) {
+    probeOrbiterMap.set(pr.probe.id, pr);
+  }
   const systemById = new Map<string, StarSystemDefinition>();
   for (const s of systems) {
     systemById.set(s.id, s);
@@ -940,6 +1224,19 @@ export function buildGalaxyMapScene(
         return true;
       }
       const sysPos = systemPositionMap.get(target.system.id);
+      if (sysPos) {
+        out.copy(sysPos);
+        return true;
+      }
+      return false;
+    }
+    if (target.kind === 'probe') {
+      const pr = probeOrbiterMap.get(target.id) ?? probeOrbiterMap.get(target.probe.id);
+      if (pr) {
+        pr.group.getWorldPosition(out);
+        return true;
+      }
+      const sysPos = systemPositionMap.get(target.probe.targetSystemId);
       if (sysPos) {
         out.copy(sysPos);
         return true;
@@ -994,7 +1291,7 @@ export function buildGalaxyMapScene(
         SpatialSeekCandidate<{ target: SpaceTrackableTarget; worldPos: THREE.Vector3; radius: number }>
       > = [];
 
-      // 1. Planetas e Luas em órbita (posições dinâmicas atuais)
+      // 1. Planetas e Luas em órbita (posições Keplerianas dinâmicas)
       for (const orb of planetOrbiters) {
         const sys = systemById.get(orb.planet.systemId);
         if (!sys) continue;
@@ -1009,6 +1306,23 @@ export function buildGalaxyMapScene(
             target: { kind: 'planet', id: orb.planet.id, planet: orb.planet, system: sys },
             worldPos: wPos,
             radius: orb.planet.isMoon ? 1.1 : 1.5,
+          },
+        });
+      }
+
+      // 1b. Sondas espaciais ativas da NASA (Eyes on the Solar System)
+      for (const pr of probeOrbiters) {
+        pr.group.getWorldPosition(tempVec);
+        const wPos = tempVec.clone();
+        candidates.push({
+          x: wPos.x,
+          y: wPos.y,
+          z: wPos.z,
+          radius: 1.15,
+          payload: {
+            target: { kind: 'probe', id: pr.probe.id, probe: pr.probe, system: pr.sys },
+            worldPos: wPos,
+            radius: 1.15,
           },
         });
       }
@@ -1030,27 +1344,35 @@ export function buildGalaxyMapScene(
         });
       }
 
-      // 3. Astros Relativísticos (Buraco Negro, Quasares, Pulsares, Nebulosas 2^64)
+      // 3. Astros Relativísticos e Fenômenos 2^64 (Buraco Negro, Buraco Branco, Quasar, Constelação, Cometa, Meteoro, Pulsar, Nebulosa)
       for (const astro of astroRecordsForTracking.values()) {
         const pos = new THREE.Vector3(
           astro.coordinates.x,
           astro.coordinates.y,
           astro.coordinates.z,
         );
+        const astroRadius =
+          astro.kind === 'black-hole'
+            ? 3.2
+            : astro.kind === 'white-hole'
+              ? 2.8
+              : astro.kind === 'constellation'
+                ? 2.6
+                : 2.2;
         candidates.push({
           x: pos.x,
           y: pos.y,
           z: pos.z,
-          radius: astro.kind === 'black-hole' ? 3.2 : 2.2,
+          radius: astroRadius,
           payload: {
             target: { kind: 'astro', id: astro.id, astro },
             worldPos: pos,
-            radius: astro.kind === 'black-hole' ? 3.2 : 2.2,
+            radius: astroRadius,
           },
         });
       }
 
-      // 4. Catálogo Profundo (156 estrelas distantes, supergigantes, nebulosas e 3 galáxias satélites)
+      // 4. Catálogo Profundo (estrelas distantes, JWST, superaglomerado Laniakea e galáxias satélites)
       for (const deepObj of deepObjects) {
         const pos = new THREE.Vector3(
           deepObj.coordinates.x,
@@ -1078,7 +1400,8 @@ export function buildGalaxyMapScene(
       );
       return match ? match.payload : null;
     },
-    update(elapsed: number, currentWorldId: string) {
+    update(elapsed: number, currentWorldId: string, simDaysJ2000?: number) {
+      const days = simDaysJ2000 ?? daysSinceJ2000(Date.now());
       spiralGroup.rotation.y = elapsed * 0.015;
       accretionDisk.rotation.z = -elapsed * 1.25;
       photonRing.rotation.z = elapsed * 0.8;
@@ -1099,7 +1422,17 @@ export function buildGalaxyMapScene(
       });
 
       for (const orb of planetOrbiters) {
-        orb.pivot.rotation.y = ((orb.planet.seed % 628) / 100) + elapsed * orb.speed;
+        if (orb.planet.keplerian) {
+          const st = evaluateKeplerianState(
+            orb.planet.keplerian,
+            days,
+            orb.stellarMassSolar,
+            orb.visualA,
+          );
+          orb.mesh.position.set(st.x, st.y, st.z);
+        } else if (orb.pivot) {
+          orb.pivot.rotation.y = ((orb.planet.seed % 628) / 100) + elapsed * orb.speed;
+        }
         orb.mesh.rotation.y = elapsed * 0.55;
         if (orb.moonPivot) {
           orb.moonPivot.rotation.y = elapsed * 1.65;
@@ -1109,6 +1442,12 @@ export function buildGalaxyMapScene(
           activeRing.position.copy(tempVec);
           activeRing.rotation.y = elapsed * 1.6;
         }
+      }
+
+      for (const pr of probeOrbiters) {
+        const st = evaluateKeplerianState(pr.probe.keplerian, days, 1.0, pr.visualA);
+        pr.group.position.set(st.x, st.y, st.z);
+        pr.group.rotation.y = elapsed * 0.8;
       }
 
       starHalos.forEach((h, idx) => {
@@ -1122,7 +1461,7 @@ export function buildGalaxyMapScene(
         const s =
           currentTrackedTarget.kind === 'deep-star'
             ? Math.max(1.1, currentTrackedTarget.deepObject.visualRadius * 0.75)
-            : currentTrackedTarget.kind === 'planet'
+            : currentTrackedTarget.kind === 'planet' || currentTrackedTarget.kind === 'probe'
               ? 0.9
               : 1.4;
         trackingBracket.scale.setScalar(s * (1 + Math.sin(elapsed * 3.4) * 0.06));
@@ -1136,7 +1475,7 @@ export function buildGalaxyMapScene(
     dispose() {
       disposableTextures.forEach((t) => t.dispose());
       root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh | THREE.Points | THREE.LineSegments | THREE.Sprite;
+        const mesh = obj as THREE.Mesh | THREE.Points | THREE.Line | THREE.LineSegments | THREE.LineLoop | THREE.Sprite;
         if ('geometry' in mesh && mesh.geometry) mesh.geometry.dispose();
         if (mesh.material) {
           if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());

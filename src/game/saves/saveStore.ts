@@ -7,14 +7,20 @@ import type { McrCosmologyState } from '../cosmology/mcrEngine';
 import { createInitialAutonomousExpansionState } from '../expansion/autonomousExpansion64';
 import type {
   AutonomousExpansionState,
+  CombatLogStats,
   DiscoveryEntry,
   TomasPlayerTelemetry,
   WorldTravelSaveState,
 } from '../expansion/contracts';
 import type { WorldSocietyState } from '../expansion/cowilaCosmicPlanner';
+import type { PlanetEcologyState } from '../ecology/ecologyEngine';
 import type { OpeningProgress } from '../opening/openingFlow';
 import type { CngMode } from '../rendering/cng';
-import type { SpacecraftState } from '../space/spacecraftSystem';
+import {
+  normalizeSpacecraftState,
+  type FleetExpedition,
+  type SpacecraftState,
+} from '../space/spacecraftSystem';
 
 export const SAVE_STORAGE_KEY = 'tomas.vagabundo.expansion.save';
 export const SAVE_SCHEMA_VERSION = 3 as const;
@@ -32,6 +38,9 @@ export interface FullGameSavePayload {
   autonomous?: AutonomousExpansionState;
   discoveries: DiscoveryEntry[];
   societiesByWorld: Record<string, WorldSocietyState>;
+  ecologyByWorld?: Record<string, PlanetEcologyState>;
+  fleetExpeditions?: FleetExpedition[];
+  combatStats?: CombatLogStats;
 }
 
 /**
@@ -126,7 +135,7 @@ export function migrateSavePayload(
       ? rawAuto.recentFrontier.slice(0, 8)
       : fallbackAuto.recentFrontier,
     recentAstros: Array.isArray(rawAuto?.recentAstros)
-      ? rawAuto.recentAstros.slice(0, 12)
+      ? rawAuto.recentAstros.slice(0, 16)
       : fallbackAuto.recentAstros,
     currentSector:
       rawAuto?.currentSector && typeof rawAuto.currentSector === 'object'
@@ -151,8 +160,11 @@ export function migrateSavePayload(
     telemetry,
     spacecraft:
       obj.spacecraft && typeof obj.spacecraft === 'object'
-        ? { ...defaults.spacecraft, ...(obj.spacecraft as Partial<SpacecraftState>) }
-        : defaults.spacecraft,
+        ? normalizeSpacecraftState({
+            ...defaults.spacecraft,
+            ...(obj.spacecraft as Partial<SpacecraftState>),
+          })
+        : normalizeSpacecraftState(defaults.spacecraft),
     travelState,
     mcr,
     exploredUniverseIds,
@@ -162,6 +174,17 @@ export function migrateSavePayload(
       obj.societiesByWorld && typeof obj.societiesByWorld === 'object'
         ? { ...defaults.societiesByWorld, ...(obj.societiesByWorld as Record<string, WorldSocietyState>) }
         : defaults.societiesByWorld,
+    ecologyByWorld:
+      obj.ecologyByWorld && typeof obj.ecologyByWorld === 'object'
+        ? (obj.ecologyByWorld as Record<string, PlanetEcologyState>)
+        : defaults.ecologyByWorld,
+    fleetExpeditions: Array.isArray(obj.fleetExpeditions)
+      ? (obj.fleetExpeditions as FleetExpedition[]).slice(0, 12)
+      : defaults.fleetExpeditions,
+    combatStats:
+      obj.combatStats && typeof obj.combatStats === 'object'
+        ? (obj.combatStats as CombatLogStats)
+        : defaults.combatStats,
   };
 }
 
@@ -190,6 +213,29 @@ export function saveGameState(payload: Omit<FullGameSavePayload, 'schemaVersion'
     return true;
   } catch {
     return false;
+  }
+}
+
+export function exportSaveSnapshotJson(
+  payload: Omit<FullGameSavePayload, 'schemaVersion' | 'savedAt'>,
+): string {
+  const full: FullGameSavePayload = {
+    ...payload,
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    savedAt: Date.now(),
+  };
+  return JSON.stringify(full, null, 2);
+}
+
+export function importSaveSnapshotJson(
+  jsonText: string,
+  defaults: Omit<FullGameSavePayload, 'schemaVersion' | 'savedAt'>,
+): FullGameSavePayload | null {
+  try {
+    const parsed = JSON.parse(jsonText);
+    return migrateSavePayload(parsed, defaults);
+  } catch {
+    return null;
   }
 }
 

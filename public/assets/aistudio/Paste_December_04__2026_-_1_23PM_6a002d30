@@ -1,0 +1,819 @@
+Vamos estruturar isso como um projeto de verdade: um **Sistema de Geração Planetária Procedural Baseado em Astronomia, Física, Atmosfera, Clima e Ecossistemas**.
+
+A minha recomendação é não substituir seu gerador atual. Vamos fazer o Google AI Studio analisar o código existente e desenvolver novos módulos que se conectem ao sistema atual.
+
+O objetivo é que cada planeta seja consequência de sua estrela, órbita, composição e condições ambientais.
+
+# **Plano completo: geração inteligente de planetas**
+
+[Des astronomes découvrent quatre exoplanètes en orbite autour d’une étoile voisine - PaperGeek](https://images.openai.com/static-rsc-4/1Vw2vucB3d6ZViucAzKBrx1ts6QAZgohyYBRNelDW3dLPpGtmKMEesaYAvOcEi3OtoZAOnS3Q3RvCZrwy6bybCQJOjsvjii7InS1woTlYORQgKwCMAeq8rMMJV6uBXPmxVmNe0hp2weWYRpRoKSTd9v6SrvMMLZGukudQaXfSHs?purpose=inline)
+
+[Landscape of the exoplanet Kepler-452b  (AI Art) by CyberFlora on DeviantArt](https://images.openai.com/static-rsc-4/pqVlh-rocirfLRHfmYRCumXgee0Um5R-4xzM_JegfxmmliE3qyGxqVwiw35u_kX8pa13ld3mQKpoMwqSI1WcG-JHJlHZOQrxalMGfjoOqf9b8IOEGQa7sKweV2z1mlV6aAKRZ-bFBTUQZmY1hEmVEwcBBcDMT7naPu57tuCxUzE?purpose=inline)
+
+[James Webb flagra sinais de atmosfera variável em planeta de lava a 41 anos-luz da Terra](https://images.openai.com/static-rsc-4/DYF9U7DWllpOspTUODlkBFg2Do3y7dfBki6cXDJlovIvkMeQxO7o2lGgTcaaYiOPHHlTC5XYdQv4F9u57f51VFDIehaeZpYB4RBv6pdFD4_MuTP-GtItuQcktjqcbmqslea88YrZVkM6xNIxeTrCjoaqt7Kq0DcZ62QFBtzAJyk?purpose=inline)
+
+12
+
+## **1. Sistema de geração das estrelas**
+
+Antes de gerar os planetas, o jogo precisa conhecer a estrela que os ilumina.
+
+Cada estrela deverá possuir:
+
+| Parâmetro      | Influência                      |
+| -------------- | ------------------------------- |
+| Massa          | Gravidade e evolução estelar    |
+| Luminosidade   | Energia recebida pelos planetas |
+| Temperatura    | Cor e espectro da luz           |
+| Raio           | Dimensão da estrela             |
+| Idade          | Evolução do sistema             |
+| Tipo espectral | Características da radiação     |
+
+Exemplos de estrelas:
+
+- Anãs vermelhas: estrelas pequenas, frias e pouco luminosas.
+- Estrelas semelhantes ao Sol: luminosidade intermediária.
+- Estrelas azuis: muito quentes e luminosas.
+- Gigantes: estrelas de grande raio e luminosidade.
+
+O sistema deve permitir estrelas individuais e, futuramente, sistemas binários.
+
+## **2. Sistema orbital dos planetas**
+
+[The Habitable Zone Gets Poked, Tweaked and Stretched to the Limits | News | Astrobiology](https://images.openai.com/static-rsc-4/fCtezKynPh5W_Tr5WSxFhxsoZEHdG4ogWhqYyWGS7fVTnBU5LCgOXyrCxtDiXlwL4TYUJaTzU1QgmJe4OvsmLCCB1eFZM7Y2L-yQZLBCDBTur2KN3jpTxsO1skYYTAi9hNk8snXbfySvnyW9_eCFE0gVcEZas2klKMyB770q1aM?purpose=inline)
+
+[astrobiology.nasa.gov](https://astrobiology.nasa.gov/news/the-habitable-zone-gets-poked-tweaked-and-stretched-to-the-limits/?utm_source=chatgpt.com)
+
+Cada planeta terá:
+
+- Distância média da estrela.
+- Excentricidade orbital.
+- Inclinação orbital.
+- Período de translação.
+- Velocidade orbital.
+- Posição atual na órbita.
+
+A distância precisa influenciar a quantidade de energia recebida.
+
+Uma fórmula importante:
+
+\\[ F=\frac{L}{4\pi r^2} \\]
+
+Onde:
+
+- \\(F\\) = fluxo de energia recebido.
+- \\(L\\) = luminosidade da estrela.
+- \\(r\\) = distância até a estrela.
+
+Para considerar uma órbita elíptica, a energia média recebida deve considerar a excentricidade.
+
+Uma aproximação relativa à Terra é:
+
+\\[ S\_{\text{rel}}= \frac{L/L\_\odot}{(a/AU)^2\sqrt{1-e^2}} \\]
+
+Isso permite que o jogo determine a energia média recebida por cada planeta.
+
+## **3. Sistema de temperatura planetária**
+
+[HDRI Venus Panoramic Skybox 10 | 3D 环境 | Unity Asset Store](https://images.openai.com/static-rsc-4/4Q7I1BsQoA-ZJogTnj2hlSh_m-F7ccFSovi7RRADadk_yFfbzM3-Q-ntiIE8WQ39xG9k5JhSjcveD7pfuyxNFNYozQaq56eoqMjknTFVGu3efjYkts_IMSE2RYDNChf5MdeIDJURyZLKw9gvoU5K6sU6NCPNWYVjPenbabqY4AU?purpose=inline)
+
+[Habitable planet (artist’s impression) | ESA/Hubble](https://images.openai.com/static-rsc-4/_U5OIpAY44ECsu-2Q9maEeNbbAe9_zoxPmxb45mMsLK2oSis_YpFPeBaWzbpwuxNjWLukC1iuM7aMIS5-8LdpYK0-cESrgRVO5br7XxVAQcx8bBX0vKYFA1WoIYJUGPMcndVBP0rMjJG9jRymqDitMLCQf1F91hFkMAEcxYN1TU?purpose=inline)
+
+[La Terra a palla di neve non era del tutto ghiacciata - Tom's Hardware](https://images.openai.com/static-rsc-4/AnMBC99TRbpolBYiULtaTh5uoH_7kSIp5qn9fkUucto2SJz_cfcftFuqRUD1bquwjz9mQvCT4-gTOhqEkq21Vlm3ShgWHmOvJhkJUjUNi9Lhj_j7Ka5_H4KhfGIB6zYIG0emiF_a_iU97YLb7p3KacVy7kTjzZSlIiE777BiYnA?purpose=inline)
+
+[Empyrion: Galactic Survival STEAM digital for Windows](https://images.openai.com/static-rsc-4/DGToJc51vvjpxv2M5-3cpBDuEqjOfz9aFE1IbOERpghC2FhhVx_YHTGeGZ1EKKHctwzwNE9JI5TcBTUlHktsRZXu3mu4PLIggvykJ3_xOxdsBin96e2YL2_KN7z9lH0C_XqSdxhazvZvxhnlHENEsGJYVesywD4TGKk9zvlbjw0?purpose=inline)
+
+[위상공간에서 함수의 연속의 정의(Continuous function in topology)](https://images.openai.com/static-rsc-4/3kZmu1w0HFT_zlVoOLLOj5cDMc8FLbvnNgDH3KJWwBIbmiRZLWgeaTI1nhDmJBP03JeKFAPuwSioNlqd0yz6MtsIeYMinb3F-NUK0XbTM8CkBjPaMM5hjxMInA03oBGwj121zMzHY6mgNtUDtCPEfP52qyeoBAeTgK9drgCW1U4?purpose=inline)
+
+[Ice planet Images - Free Download on Magnific (formerly Freepik)](https://images.openai.com/static-rsc-4/JtFL29_zFR82Re4VKXiWFXJUN8jc9lYwA-yBuqJT19cBhbWPGJo5TgIkbs7sgepve_lylf6P_Cf1VGbcDvXuEnLyhuQml4XRUsbG77YtYDsIlqZwrOzaI4u4YH54S9gc21czk7uhYJalEpvYXJXdVJguvuiTDHMBUpSTf4zQvTE?purpose=inline)
+
+[CCAD alum Ron Miller discusses his career in space art - CCAD](https://images.openai.com/static-rsc-4/lVplzFitsoiOrb-P6IuZQKW0UYSqXQuH5M22E5R7u5TqQpY-VCvy1zsva4nab2KSjE4LBb2wnIdZsZOZqoqnA3k7VAV083GAtNp2jkzPRZ4i040pPFg65s9Q1QeaDZrDLEL8xtahaR6LHcyZcNYNHUDNHM_cpic1VWYFZ8aRgLw?purpose=inline)
+
+[Habitable Exoplanet with Oceans and Clouds in Space](https://images.openai.com/static-rsc-4/PUZURa9RdSVsnv8xD0UBYIOrzplLRc4mlZz-W72U80ScB2puQ9diX1ZyQlgSUSDDHSnw0gu6RJcCJm2H-X1hsLmin5LKoeHvgWxEonLo6ypx7Fn-0cca1PMnaxs092Innhx9vgU2_NtQfzE7kDATX9UoxkKPRsjSZRTpjzRq1dkRHCrLpf96fuwkZvxg5H2y?purpose=inline)
+
+[Зима на других планетах Солнечной системы: температура, погода](https://images.openai.com/static-rsc-4/mZniwqDIZRb8iegeXhIrhz_hx4tFHHtPorW5fwiXcKXUBEmcszemgMiX-1CEDb7MFpKCHAF5xkJ4yP1Sh_NZyCl_5dsXuZO1OVvbePVdk3HqrUVACC-HWWkM0nnJcXLLv3Ysyaqu8rqrCRvUTLtTSZVgAmHPEEYEvhJ9mrc19Io?purpose=inline)
+
+A temperatura não deve ser sorteada aleatoriamente.
+
+Ela deve considerar:
+
+1. Energia recebida da estrela.
+2. Distância orbital.
+3. Excentricidade.
+4. Albedo (quanto da luz é refletida).
+5. Efeito estufa.
+6. Pressão atmosférica.
+7. Distribuição de oceanos.
+8. Rotação e inclinação axial.
+
+Uma aproximação para a temperatura de equilíbrio é:
+
+\\[ T\_{eq}= \left(\frac{(1-A)F}{4\sigma}\right)^{1/4} \\]
+
+Onde \\(A\\) é o albedo e \\(\sigma\\) é a constante de Stefan-Boltzmann.
+
+Essa temperatura ainda não é a temperatura real da superfície: o efeito estufa e a circulação atmosférica precisam ser considerados.
+
+## **4. Sistema de atmosfera**
+
+[Venere, la storia di un pianeta che è stato ingiustamente dimenticato](https://images.openai.com/static-rsc-4/rRwXNbxmBIzf8j94jEshiGuyx5bnRS-ekaOGul0Q6dHM--OkKeXao9ju17eMOgCvdZ2Tfz8ofeftdHurwxWnie7SnamWqNegVAiaglSoiWmBc2rPB-pLTZ3bWYUGzEn0prlugQ0jNHuVOWgewlajqqoX529AAZxaTWgxXBhtHkg?purpose=inline)
+
+[Abbiamo veramente scoperto tracce di vita aliena sul pianeta K2-18b? Servono altre prove?](https://images.openai.com/static-rsc-4/wPA3KvZl7zHjoEq2uUHQccOKKXKiaeLcS0k48_gUjlxbsane9boMUCWsVK7h10gvH_H6SsCfsrI0XfKpofQqOIixFgms4eIUOU32RZwnUHB6uRevKgTrKo-1X2iy8YceGFlyg9-HULZ_mjCmTKLayej8mgH9ffuR_95aWAvrU5k?purpose=inline)
+
+[一顆外星行星的表面呈現出深沉、飽和的紫色和靛藍色調。 壁紙 \[f68110043ee14beda931\] by Wallpaper HD | WidgetClub](https://images.openai.com/static-rsc-4/MXSELjer4WSOAqu2espHgkZhPQpjdXCA3jL_1OH3OBSFRwgjcsodMol0JRX-zodnc3Xwr6ijGQaSahUIKrJ0Yvr2X_wj-qL1cDlqRc2cQauAD4Oi7srZPompA410biPG0tz-_mVvpbJ1lL_78xUnnMw6RlvUbiPc1Px1ynqO9kc?purpose=inline)
+
+[Titan, largest moon of Saturn with atmosphere. Surface landscape of Titan. Evaporating the hydrocarbon lakes.](https://images.openai.com/static-rsc-4/_UP0KnWNIQpAX5HFT1I4zrDQ9lgEyKOJsHHruWvU27v0QteOvc7y9sIONvGeSerM3KxZ5uApXhkoaobgJ1To3f6_XizgJy9mSG8-k5ArlkvHvLm9JRhd3bDaD0XjapXOOFFiCoTVpZrkKGn3tOxiGCRXm5CWyAmCsGFMdiaoM6ZPNPxO3SqP0CSAypEnxQL2?purpose=inline)
+
+[Most habitable planets may be completely covered in water](https://images.openai.com/static-rsc-4/Ucrmup_bcjLZqzIXlzWdjE5KsCkfnmkBOlp4_DmOCj6d2fQZiWUO7yxE4pQqVLDpjf-Aehdm45sj6y4zp2ZUzJilYf_WoKVriRMSw05Bhm7xjZYgpcVh1ktQ2FwSwe2NKxFPlWgTZRWckkOt_JDSawRGdhdDZYx5JjEzVMikRPQ?purpose=inline)
+
+[Alien landscape, distant extrasolar world.](https://images.openai.com/static-rsc-4/Rjr6xuaD6BpuMOfIpRN92qyr88HIRR8KrpNIs_QLzAJTlSUGsmgZB6CcEfo9QpFAg2-9_hpABoHK2HJnj6XWXBpKsDABe_NoL7tcUCS3dVGjyo4kAArhRrbODSopkwFAny51EvDgvAxyiwuVc3WrWoj9_U_yPenXcy97i-YsklU22ptwJjMiVa1X_MXVvXRN?purpose=inline)
+
+[NASA's Webb telescope spots first dust storm on planet outside the solar system](https://images.openai.com/static-rsc-4/4u1f_GTPNezOLMmBi8M9SzUy8HEcRKQaBcmImwP5oyecL4z2jGAfJuDIhAsvUcRskHnlJPvJlcFrFSIyC4bTZ6HGWkJXd4hI8cad09xdF7aMsm0aX58ClYXgmvTLKJNGfWqkaLIDwl9Fmi8nfSEdcSG-r5lh2S7KAX5yRby-u5g?purpose=inline)
+
+[Ocean Planets / Water Worlds](https://images.openai.com/static-rsc-4/z3TLneyrvCBjTl1DDf0hmANE1ioknwEURDzWPHi-k1lFh3s3-_2frvFaYlcV1jmt1sClMTvhh-4keJsvfLVmXfWV50vACbM5CtPycXGW3uaLuRY_hIbVXYqbYxugrUjrO3TO66bL5HJC_ruSKb2chxEC-rHwWNYpIvCvhWgiHdg?purpose=inline)
+
+Cada planeta terá uma composição atmosférica gerada e validada.
+
+| Gás          | Função                                    |
+| ------------ | ----------------------------------------- |
+| Nitrogênio   | Gás de fundo atmosférico                  |
+| Oxigênio     | Importante para determinados ecossistemas |
+| CO₂          | Influencia o efeito estufa                |
+| Metano       | Influencia a química atmosférica          |
+| Vapor d'água | Umidade e efeito estufa                   |
+| Hidrogênio   | Atmosferas de determinados planetas       |
+| Hélio        | Componente de atmosferas gasosas          |
+
+Também serão calculados:
+
+- Pressão atmosférica.
+- Densidade atmosférica.
+- Temperatura atmosférica.
+- Proteção contra radiação.
+- Formação de nuvens.
+- Ventos.
+- Chuvas.
+- Tempestades.
+- Cor do céu.
+
+**Importante:** a atmosfera não deve ser escolhida independentemente do planeta. Gravidade, temperatura, composição, massa e atividade estelar devem influenciar sua retenção e evolução.
+
+## **5. Sistema geológico**
+
+[Show Us Your Bryce Renders Part 12 - Page 64 - Daz 3D Forums](https://images.openai.com/static-rsc-4/B1wVFxL8pUQ-w62EUFY1lXsg1Iay9MOTp8lYGRHNf9Zwe7N94YO-L3tpp63kU1DI1lcVSNEtfZbdekax-qaxY7DbthZrbcC6XY2PeEaad9rRhTtIzrKdSo9eHcJ3P8AqstGV4vSPUQheaibJoHiWS15-nQIu2CUS9btxmDWZEDw?purpose=inline)
+
+[Planet Warz 5000 | A Dark Sci-Fi Fantasy Universe](https://images.openai.com/static-rsc-4/JkLf6tRRkO0cr9DoxcfLVkgV8ZrXVBAqOZIQ4FyRrLEUriTJ4AqjEwDOYqqBUWJKv4DfEn_j_78162puHbZXoQ7sGJSv_T7nKZGue8xGQ1Sea6Pnfguf8YPiuuOYiRU_GEFSM7SPpXW-UtsNRyDHj8Pa-AR0KTcAzZhab5EpIGo?purpose=inline)
+
+[O lugar mais isolado da Terra esconde algo inesperado no fundo do oceano](https://images.openai.com/static-rsc-4/rVLeQjg0IDpx6Gpcqqs1xvceJ3XdpNYHWatud_GFSdFlG9PWGZTqRmViXgQyY2A65Es2V5dYMLbOrYdNGezKLhw-q-6p1AgCrfgg_lvqY_IzwM8NyF7azih2-TWOnuKa07N_4KsH6AXTLgIa61LV4gTJll-7s9C0zinVK7VAPPc?purpose=inline)
+
+[The Invincible | Binary Voids | Carsten Nichte | virtual photography, in-game photography](https://images.openai.com/static-rsc-4/qQuqWDxuoQk4EzLDZqB0TFe6J1hGyWnMbUyrAkci-9yV_Cz2e9ecUXbva3EI3Risbz6ZLRNr7BKm9qqV-EDOYZ3fACojdlEHDJUy8AV5D98lXga1MIrwlMsen6e8_htAqxRA4ZOzsAwANPHBlidaHRfcuOTTRhNBknL3tak_yO0?purpose=inline)
+
+[Alien Planet. Mountain. 3D rendering](https://images.openai.com/static-rsc-4/yoblnSElam9ultzYI7q9BqfpoRmzntWdN6LZBjMgq77fW68kXNj_xNf0eHyHwlx610Nxehe1cOATUQbY2VMMbsM81S0a4nKhD1k8BiG1Rv9ID505-p3i4wxdJRSqBCaGqrFUpVBaozIVaj9vmilZjXekHh0devgvcSE6feJbM9gwlsM-cTBJ0Ln1jY1JG3gO?purpose=inline)
+
+[Steven Pacheco - Orbital Chaos](https://images.openai.com/static-rsc-4/YGNDvJLhvC_L62m5Qp4uqeHY9MrwPTUFVn5C3vq1OkyUcbk0cWJ3itKIVmNs5-7lonSQc1RYSqO8rJcU30RWrCCT-45t4apqXllmJv6kAXUc5NHguGzemb1Sa7Edkycd0TjF8YnwSgY51Hhlb_sRMvIw3teHqDwgUPlTNz7E3Hg?purpose=inline)
+
+[Pentaqua Geographic Location in Lumen Expanded Universe | World Anvil](https://images.openai.com/static-rsc-4/bYVXbgaAmPFj-mtO05WcgcdhLgea5XNjQ3q-YLrSse89C0d_7pi-VkDOeLAe9dap-rhDDikFa3XTHosi6wzvRuIoLSEhklHRVUGV6LC423MUuVws3tojoHJ9T8SoTja-xRKN5-WMjRxxu9_RtfjNfAKsWcg1DgWJW3p-_1zB55I?purpose=inline)
+
+[Riddick: An Insightful Look at the 2013 Film](https://images.openai.com/static-rsc-4/fnt_A4hMJ3jzMLDZmUTkfV8kFgIs5LS04jo5qtI31V1DsWnU3FJGN2hGYg1jcN0vXk3U409hIAchx6FsUQx0gWv4yIEwdz_M-KgL7s_QIpTaWIW051wP9Zrmctmbw7q8pM6kSEC1IXNz8Im31wf3nNGlEHQM8V7m9zdQWBAeWPk?purpose=inline)
+
+[Alien Planet. Mountain. 3D rendering](https://images.openai.com/static-rsc-4/poNXrwyIgV-NiNN3H8O2YjP0wZlSAxHbJZElxOmxT8UfQfI02rCNf3ie5rZ1KAvw5a5R0Sb_8dF7pHx3TjmpUihl97FVgmnKRarZmfCiMMX5ytMTgdk1OdyPRIwQey5058EL3x34mVqV4DTN9a4YfwpJfHdibhAr-Tw5bdbuEmyHX91Be5WCsugOZTiVogIT?purpose=inline)
+
+[Images of Alien planet viewed from space, tidally-locked planet, extreme climate dichotomy, surreal planetary vista, landscape of... | Deep Dream Generator](https://images.openai.com/static-rsc-4/vMT4ivD5AgrxUFTMcAYLEuL89uR8RTCEtjhXxJOmc7Fb6bKoxIt7xvBnK3JehAKM5K7AJY90KR4UUzGGDDkOSC4kBn1NStz2D5_GsCYy1xSZbHQT52S0PFHfj3rZKEd_pBQEZverywaG8Pxeaj5Dx1ssdEFZCg-MpOygF48PMjg?purpose=inline)
+
+[La Hidrosfera: Composición y Distribución del Agua en la Tierra | Algor Cards](https://images.openai.com/static-rsc-4/T7PspQO_Y1RVjiDXXzskaW9X5_dRuuALHPa1nqUTd8icLRWejOd4II2DrOZ36rBnfFTk0GgPQQKAaVMvXrBG-OE501YKrm2TYVSbjU8jz-ol2pEZgo5qwjdp0SzhE7W0Z4gDKBsJF9zFTJSH1COJpY6KdCA0z63qfQCrkHeNDgU?purpose=inline)
+
+[Planet New Texas (Bravestarr) - FLUX - V1 | Tensor.Art | Tensor.Art](https://images.openai.com/static-rsc-4/eftI-wTa0CNsThNxgSaEBLNjILhwCvkAp7XXex6QrfYewfgSHVqlk3NECv31fRw0T6nR2LOlQM3qFQ70Z7E1oXabBt_5a5EPTjtRkq2XG6Kc6ntDDWa4hLu32RhRWU9rDGfNdbg2jVCxQZIUHesE3s624GKLicSM24h3QgoYNBo?purpose=inline)
+
+[Explore The Entire Universe In A Scientifically Accurate Version Of “No Man’s Sky” | by Pionic | R3FL3CT1ONS | Medium](https://images.openai.com/static-rsc-4/OEA55jVS9MDPNgqYRCZ4ZWbolvmMNlUN_7PdORg4CR7FgfM08gF6SY_erh2Q-fStX_4XhH2OEKaiDo44DjfykvFHf1y3HOEaYeVbJtTNqwhVcN1voMEN7z14CK5ARRp1LAz8jXPLUEq21mn_R4EHnNu224A5cTRz2poC6ntfiVo?purpose=inline)
+
+O terreno será consequência das características geológicas:
+
+- Massa e gravidade.
+- Composição mineral.
+- Atividade tectônica.
+- Vulcanismo.
+- Presença de água.
+- Erosão.
+- Impactos de asteroides.
+- Histórico geológico.
+
+Isso determinará montanhas, crateras, cânions, planícies, vulcões, cavernas e oceanos.
+
+## **6. Sistema climático e biomas**
+
+[Alien Planet - Tropical Jungle - Fantasy Forest Environment Pack | Fab](https://images.openai.com/static-rsc-4/MoBFZtRe9UsoFFLS8ORTdpjV5sk5IPOghspvvbUmQxdsbNKuHQUzoGgIczU0R16rjUa2E8iilzwQtpn-A-dKRTWXEdO2unm3EZq4O9HaIKLITuXuXxgonK6es9zUf95AP984s7ZAhhWeAf6S4SRN3jxXs15twzuxV86B8Ja5v8c?purpose=inline)
+
+[Frozen Giants: A Photo Journey to the Massive Creatures of Polarion – The Xenobiology Museum](https://images.openai.com/static-rsc-4/im8D9uVporRz6ZnQU1BIo0kermpzLeRCKRKe5nlSvZyYpaBP_LkpCno0dQUXYxEyuxXUnA_WGiRb3ujPjBoNsgkM0ILiztZ0B45HJ9jgQkdQzH1e77Sc5P1JgaacsFhkc0t9peNwss6wWz_MXLraKanE-MBzXcZJ2A95bwuMv7U?purpose=inline)
+
+[Alien Landscape with Towering Rock Formations and Dunes | Deep Dream Generator](https://images.openai.com/static-rsc-4/cHHBk2BuWSgzEscEUwmnPFGWcHi8qdanlOJlnrnPDu66U2LeVlXMibH7BFTCL-IYnccfLXrxCU9tmMJi9g_vPnBV7IRNfPf0gGvAPK4uNrogHdQAMFHk1a-MI9ul86XLWhkUyoZ2Dt3kkkPhC6JKsU6wenvv0BwZl0dZ3CgXUME?purpose=inline)
+
+[Scifi Jungle Biome](https://images.openai.com/static-rsc-4/qLYXXg6ikyJfdYZ0SPJo5ZxCBJVEHcb2v9qfCtU5aDhUG7QRVSYkRHcyxyOYbe5dXChIIVnTYedeNKtDzJpKw95XQvAZY9p63WNDbXmzbhBVn8NxH0Wwofxa1YfWRGViz1fARj0MD3ftE2kVz-f6Im0061qoCf-hPWje4nnmaeI?purpose=inline)
+
+[Frozen Giants: A Photo Journey to the Massive Creatures of Polarion – The Xenobiology Museum](https://images.openai.com/static-rsc-4/dK8_WX972wZMy7BKgMnHalvHXis2hPYiW08bNB1L6XS2KoGQBLA2UzxPpq88N1nOJjufStLM9gt2thPy9_Cmv7t0jdG9W2twN2sStgTolOhxongSjvUYWsPFp-HAW0GXfZT_yL-hgIrm5joTAWb0yoBNWP4YdTSfSNduNn-DjAY?purpose=inline)
+
+[Starseeker: Astroneer Expeditions on Game Pass - CDKeyPrices.ca News](https://images.openai.com/static-rsc-4/ma196AJcTQt0xWaGc698MGaaRSgqOfI04ftlQOPsO2FkBuFAH_2_qP5OzSbFxl17X2ZbGFDkhaFlL1ddzqA3H1SlzlvdKvN2krjvY_993H-5njpZ_6oVQ1wAa0HaRv3G-v1lKcuYkKRYZixV4UL-Y6BAbcqPQgKxGSYP1Jy1Xy0?purpose=inline)
+
+[Alien Fantasy Environment Mega Pack Vol.2 | Fab](https://images.openai.com/static-rsc-4/XgAA7Wku_X2CEvheBxIJ9T9yLSKgzOlg35eza1Ds1WKSVrSzuur-iZgsy9wM0WaMA2q8jXv3EKpocPZKv4XFHXy5yzkECt4ugUbpwhG0cv690St6searViRpvWsBR_4oxhtt5x3s1rI41LqtT7hofCky_V5KTgmyez5qlNH-O0I?purpose=inline)
+
+[Avatar Frontiers of Pandora - Playstation 5 - Ri Happy](https://images.openai.com/static-rsc-4/V6_SpWimF33wCufZVjO64j5IlP_xNfI2E2VegY7DFeOF_MTb_qG9Hg9f6xEMgZACBN_N9KTo1iVwqJ0OsaHUKk0Ds2Uy-fKxSFdfj8jUEt7jqPDPVqeqJ9pA_gLcCx4mF37WYPotqlXzKgvmhK49JA4B2YjBm5D7UlLL6F-1yGM?purpose=inline)
+
+[Frozen Giants: A Photo Journey to the Massive Creatures of Polarion – The Xenobiology Museum](https://images.openai.com/static-rsc-4/mlgGRUPVFsOQeXKJKPfs4E282j2AoooC_SphA-wHM5qZQb4Lj8rSFyreascl4aFb8Z096V1QBSRyiiLJKQGyFVSuiVMu2LU2mYrGrFVab9sLNHkz8zBAzUiUcrxKgc26QxMx2XNglsawVvMKXlhesq4oIiyt1gRHSTtXMtPD0DE?purpose=inline)
+
+[INTERASTRA: Planet Survival on Steam](https://images.openai.com/static-rsc-4/e_uFud2kWOV0ZG3d9GEuD5-W4ehPh1NtRvyo2EfdG-wGzwjvTOkdJw3ilQoPuzybthumWZ1fKeAPVbQHZ7FlTvzC4WN4VOhsqWa-LeWn0ZBVjqbdcUjFoOaShWcZJZ2OED6B_Y71vTyk6d8p2-0H9a6N_PJUClIuJkqWSG-DBgQ?purpose=inline)
+
+[Flora - Stellaris Prime Map for Revenge of the Savage Planet Checklist | WeMod Maps](https://images.openai.com/static-rsc-4/VAQTuJ5W2O3nXR1IlP1VNPsenbzUAghSNMwD6cEFzhYbNeyGryJQiUzNVM_qHsTfrL9L27y1tPyM_ctB3TeSaN3Ob2lZuIaWsVYBR4QkLF9K_5KuP033COIGpPIDTcyqOGeWsQjrcRlPFWAQz22Z45V6MMxiQS4qMRzUZGqm2bY?purpose=inline)
+
+[Revenge of the Savage Planet director isn't happy with the sequel's revenue, despite it bringing in millions of players on Xbox Game Pass: 'If you give stuff for free, what you've done is told people not to pay for it' | PC Gamer](https://images.openai.com/static-rsc-4/zNJy0Hu4HvFjsThdjvKR6lAAzFQkCxQabcTYcEWgoHxJ60WzH6BS60_jsdEYc_obujYZX74p4pEF0V_q4XSK8wEg9veeQfVP7D_Y3MIHcIFkJauoafEbNLII1uBzQTh_a7TsWKaGvLURF80yOaOW7Ip1TJR93iZ1rApOn7kSoH0?purpose=inline)
+
+[Grimdark Future: Star Quest is Now Available! | Patreon](https://images.openai.com/static-rsc-4/YPG6qZgQP9g9MfdLQiN1-u7rxpa8gF01tNOUhGMIlJv23Q4LqFIGHuguJtEBD4ZvBwgW83ktjG_TPqGfl_FmsDIkD-rnNsjh9slEKPQW6nRuln8jIrxALI1idOyElOh2YdCaQBUQ4LxE2YK4TYs08EpnrpKWW2PAuy3FsEDDaKk?purpose=inline)
+
+[StarMap | Biome Overview](https://images.openai.com/static-rsc-4/n5gG7GdyNdQpcVqVU-IG4h9is47KA8Oaabd9xxRL0TTI0Rdd_beW0svSXdUWNyiNiXc_PxPhKnufMc6YoUTB3NuvuG0kdUc8XRKfPcVV1tVSkS57voIHE4anfww0QdHviC8022Ocllx3iJDpjaMwicrFC2AeQn9zXf9x462HZOY?purpose=inline)
+
+[Alien Planet Fantasy Environment - Swamp Plants | Fab](https://images.openai.com/static-rsc-4/oVbn0WyHpCTRN6c5nZriNbBoq18glyCzXziEj9-1qDu_gMwHuRBPPLkEABAaOmnntMP5RxhhgoCgXg9MFsZ3TG9hQ79qBJafokUZzQflHm9daTYjv9BxLczfpPmH6t5RlOFWFG_LmZ_qNTdC4SJ2PL7eoxArT4_1hSZo0yKYRL0?purpose=inline)
+
+Os biomas serão criados usando temperatura, umidade, altitude, pressão e disponibilidade de água.
+
+Exemplos:
+
+| Condições         | Bioma                      |
+| ----------------- | -------------------------- |
+| Quente e úmido    | Florestas tropicais        |
+| Quente e seco     | Desertos                   |
+| Frio e úmido      | Florestas temperadas frias |
+| Muito frio        | Tundras e geleiras         |
+| Temperado e úmido | Florestas                  |
+| Alta altitude     | Regiões montanhosas        |
+| Oceânico          | Ecossistemas marinhos      |
+
+O planeta também deverá ter estações climáticas, ciclos de chuva e variações de temperatura.
+
+## **7. Sistema de vida e ecossistemas**
+
+[Avatar: Frontiers of Pandora™](https://images.openai.com/static-rsc-4/dPJGNKv-bgf6mXpsaJA3q0OMYeTDfBcFkwtopczKe5AtnzGl46q2dmqV1m1BofI95BlPsQfV1NYbOJ4NhKqGRs_RwjULH4Lt0JY9Hj7l-qrknY2QqXs8vZFUymlc642QSK9NV_HslrPvhconR3jk0ADxYwkSoe6dj8oWHdJKuZc?purpose=inline)
+
+[ArtStation - Tira - The Herd, Charlotte Veldhuizen | Alien concept art, Creature artwork, Alien art](https://images.openai.com/static-rsc-4/RHaJt8N20nuJPsVLYcCGSv8DjGzh0e58YzFAdsriYWHbZAD3XT9KWBYvoGE3osDr7kdZOwPuhiEtEaDeONZ6kV3zzjrvY6_5FxNz9L52-orYsHJrv6U3Hpv4GkSNDFYFLf6_iuf6okVmeGywfr5jwAChxPrwMD3ZoXIKx4nxIkM?purpose=inline)
+
+[Frozen Giants: A Photo Journey to the Massive Creatures of Polarion – The Xenobiology Museum](https://images.openai.com/static-rsc-4/dK8_WX972wZMy7BKgMnHalvHXis2hPYiW08bNB1L6XS2KoGQBLA2UzxPpq88N1nOJjufStLM9gt2thPy9_Cmv7t0jdG9W2twN2sStgTolOhxongSjvUYWsPFp-HAW0GXfZT_yL-hgIrm5joTAWb0yoBNWP4YdTSfSNduNn-DjAY?purpose=inline)
+
+[Stream Subnautica OST - Exosuit(Noaxi Remix) by Noaxi | Listen online for free on SoundCloud](https://images.openai.com/static-rsc-4/Gib2V8p5Wrg5m6bHfVDGBu7x_T7Tpwnc4XkOFdm4OZ-Xl-QQUXWFcU3bK8O1jAoVjnLgRV1BPTaJDvrbT6fsa9uaEVhkeZr2rFTWPrJ2D0gq5lLz4qssMFHVayTpfOaW6idZE6qa2nh6mq9GcqEsX1oARdh3tJPsVHv0hSTi6Go?purpose=inline)
+
+[Visual Development | Junobeille](https://images.openai.com/static-rsc-4/ByZ5n1dBD1X0SQyOfm-Rr4D2Cap8uZhOQ0FfdSottjsYGCtNqNyjVOl0Nug0aQlQ3Tnt42_UL9g0yyUP6T3HT5RgFulQSd78atpPVMNVzGXfPAPxjqoqfVZsXVmJ9F_Z11FU3XfSVS9Sx0wXMKqWVORMJ5JZKl5antpSErjbpUE?purpose=inline)
+
+[Only one artist dares to capture alien creatures in their natural habitat | Alien concept art, Alien art, Alien creatures](https://images.openai.com/static-rsc-4/oURg5N9JwezFHSXZaA1GJHccAy0-z8kDFB0RuJ_tcLVrBqb16qCq7pXIwUHqgX7UhPVob4y3ckjFf93RKO0DJhyoeXqWfkqsFvqu5X46Z1-Q8cAd7p1vZCXfav2Yy3LljBf-OGFm6VKntuBryfGw8i-GyoJB0dklgmaEMjbUSYw?purpose=inline)
+
+[Colorful Alien Creature in Zero Gravity | Otherworldly Fauna | AI Art Generator | Easy-Peasy.AI](https://images.openai.com/static-rsc-4/9M-MLQNv8WeIxtsQJ_s-2OPg2iBSRLU9MvC6Sg2ypGG_zZI_Jlccr2eFoLcvS5qi5QBxg2Bhds9ydPfLc6GU2-FCW8KDWzykt4rLDg0jbSG14Wo-vibQS8pB77GYR_kIRGY5N-YphRqNWEJQZG3dLOjGQklPXx4riNy0w8MeHP4?purpose=inline)
+
+[This is a very cold arctic desert planet, and life is concentrated around the many volcanic areas where colonies of plants use the energy from the 'proton waterfalls' to fuel the ecosystem (4) | Images :: Behance](https://images.openai.com/static-rsc-4/h9y2rEqAatYHIcKCOARkop3LmijwTo2w96vFjxEZmUwgojheJNnFVaMhNrJK32Z9qtFMMJtc50xJkKIgvDS7HthWXkS_8QAwDPiDRLEkZ109qUklmV4L5Dwa0Wtpav3MZTZM2YkJ5hVMWJUaXVEqnAD2OiQoJX2tro5jQoRjoJk?purpose=inline)
+
+[Pandora Giraffe herd by Roiuky on DeviantArt](https://images.openai.com/static-rsc-4/aK1auzpVwGFiaqAC8tsYTHPoHrR-jf6DU6QOuMkPZCalOGleAUh1iIuH01DyO9Jj3cRjVk6HrfiLG-lkkMLgFc5vROJspBTPcRd9hg5jx-UiMj4v4nxk5xa159MLTrBKjzpU2xeVt389h0ZO6OyAb-LtiRSM-lPdHbwUVaEKqvg?purpose=inline)
+
+[Alien desert planet creatures by Darius Kalinauskas | Sci-Fi | 2D | Alien creatures, Alien concept art, Creature concept art](https://images.openai.com/static-rsc-4/pCev_GPt7xdan7QBkmQWdNQSSW1udGr0HYp017hQETKR307zr54lFji5ilLw3ZTHAjraenFbAS7s7X7otQyrsTbeb5L4pPDIKYFW1v85nUNOYKDJ9NAvwEtsO251Rexvlt2OjB7hfo5MAL3IXvx15ubeR4W_LRc1JudoElcU5c0?purpose=inline)
+
+[Showcase :: Subnautica: Below Zero](https://images.openai.com/static-rsc-4/_f8DevNL3-HLvr0vw1XULxvCXacmiysnKos8VyIX-5JZgpvXxT2vyK-Mcwn4BHlXRGYCxSHfKaiagp1Deb_ci0O2GvfV4mY6FFjv1wdHrlbBfMZ-BjZN73WVzetsz2PaQbOrxaATziAccMOuiptSVabjPPX0RMNHhfb4RACb5bE?purpose=inline)
+
+[Frozen Giants: A Photo Journey to the Massive Creatures of Polarion – The Xenobiology Museum](https://images.openai.com/static-rsc-4/mlgGRUPVFsOQeXKJKPfs4E282j2AoooC_SphA-wHM5qZQb4Lj8rSFyreascl4aFb8Z096V1QBSRyiiLJKQGyFVSuiVMu2LU2mYrGrFVab9sLNHkz8zBAzUiUcrxKgc26QxMx2XNglsawVvMKXlhesq4oIiyt1gRHSTtXMtPD0DE?purpose=inline)
+
+[The Eternal Cylinder - описание, системные требования, оценки, дата выхода](https://images.openai.com/static-rsc-4/KPMh_3MYjQDZUaitQYC_rgnXLeebeXAJ7m9KjU3xYw9Uad--8-IB6abPstrNdTyaIQ9MYRYwdf1PBBNkiT12PrG_8MHb5NRFTEm_eJ8oG67D0WwWQV6SfgdNeVEj961Kd7mJ2t3pnMrZpHpZx9PtiEMU12cqbKe7nhxF2A3x9wM?purpose=inline)
+
+[Exotic Alien Fauna of Lestoide — MRJAKEPARKER.COM](https://images.openai.com/static-rsc-4/AtPYM5A0mo0tLbee2sSDHl0TIrjKslN-gGo-AEqIaQe-3V22s-cko0ZiEsQgpBod4FHa1INq97HNGESnWF5r2iJP6fiFMY1vVVTjAnEJHbl4wbxe0nzbRLjuPei_YgGHGcvcWdmtK98Hwp3xR2NkEI_1kpb3lct7U0v1TmhqlmI?purpose=inline)
+
+[Разработчик Subnautica намекнул на появление арктического биома - Shazoo](https://images.openai.com/static-rsc-4/EJ3Tw9simr8TZaFTfFGVkhNZyd8c1OVafGi7ViW-Q5UZYXRdwXo-vRgZ5qj0ymTJEaruMX0H7y8XwU0KgkCKr9b3WtJ4HXfyoSjUSKmFAwqSQdmhnjteGczZ-b-NPH2PR0TLNCj_fOY6uZ2T2NhQqKjiSYZPvPq0zNjYz2Lhyik?purpose=inline)
+
+[Snowstalker B by https://www.deviantart.com/abiogenisis on @DeviantArt | Subnautica concept art, Alien concept art, Subnautica creatures](https://images.openai.com/static-rsc-4/g84an5cf2c4CYEXg6hlpcFHtSXW58NyAckQzUJEMo_pqdADMJ8ubcjadLdH5FJ4uwgWzqvNq1cC_xLZGvRhR5DRxIm7lGfOJE4ai7bxWE7c_fx9UOIbc4FZywD2NxFSp25CHgauzmqMBStxYDNwhUOruugC_n9tw2pdXDMyS8YA?purpose=inline)
+
+Aqui entra uma das partes mais interessantes do projeto.
+
+A vida deverá depender das condições do planeta.
+
+O sistema poderá gerar:
+
+- Plantas.
+- Árvores.
+- Fungos.
+- Animais terrestres.
+- Criaturas voadoras.
+- Vida aquática.
+- Organismos subterrâneos.
+- Espécies extremófilas.
+
+Cada espécie terá características próprias, como temperatura suportada, necessidade de água, alimentação, habitat e comportamento.
+
+A existência de vida será uma possibilidade independente da habitabilidade. Um planeta habitável pode não ter vida, e formas de vida especulativas podem existir em ambientes diferentes dos terrestres.
+
+## **8. Sistema de civilizações e tecnologia**
+
+[Impresión artística digital de Utopía solarpunk en una jungla alienígena: tecnología avanzada y armonía con la naturaleza - Etsy México](https://images.openai.com/static-rsc-4/PATWO4H2ZtgTUoVQvl_y8NLtwMi8hJP8YhIxOYlpWuWezbUnzdlJ4LAuZ1qfTEteHCEcgau2y4TahvXGlZDNUBLZ9LnORl1L_lPeRB-0tsbMKvZSUsD_ZIYlMa962S_kkeC8jIorzKigi2EGagoaox3a3-7PJJhf--5cePyOR38?purpose=inline)
+
+[Alien desert ruins by Kseronarogu on DeviantArt](https://images.openai.com/static-rsc-4/l3THhSxEutCRrZCzqCdfLH-M6aTTYtY0kZeA2VnyzApbZSDIns_tySEyrs3gC9CPiWeMx5jwTKkfTJ0bJJOoxjyLuDUmOMfQCAadmhJj-ZM7nFo7nYnP2ctQRfEwhHPEQNlhKxt-1O5Mh4_RCqhDybOMP7EW82II2bFF32UBUE8?purpose=inline)
+
+[RENDR Festival](https://images.openai.com/static-rsc-4/z9jq7gMF2AhRuiJGDeMYTim4L5fkzca7lF3orAN4OOKs6iBJ9RBYBOdsRx_Ih1KKFv64bGy1tF3qQv7xAa-IK9XC21hMOsu57kIL4XU_uh6cPLD-DYvQvicOPiz3UM0UUDIgXnUn7PQF37hcSgkmab2h28Z9Jkdo56VwomaCdlc?purpose=inline)
+
+[Review: Aven Colony (Sony PlayStation 4) – Digitally Downloaded](https://images.openai.com/static-rsc-4/ZrA6CMuDQIHrNI-BLvFANMZYGZ2OZFehWAuAnXeYAiEOwUT8Xtzg3Wm_sJTwNfo_wTuGqZ1jxcS5Y9Mmx35EGA32EbEfV_ZO4Jds4qYbM93CdinKl7MjE-eNIwOQjTWLq-0AYOI-bhi8U3tbRHreB3ps0NoYa7K0Uv1L-6wp-kY?purpose=inline)
+
+[What Would It Be Like to Live on Another Planet: Unveiling the Cosmic Lifestyle - brilliantio](https://images.openai.com/static-rsc-4/MP2u4sgWWGQJ1szRwwaihXpOjvFaqsVDwWBP9qmMPztURzuECLTjkr6wBBNwyO-VrApaIM9EbJYdyfmdyDPriyLMxmGvrsPCx1O8I0Dgh_D9RTQeu4KjJGZdSSiNTVL6zR3gZaDCE9p3jI6dGHF0X7I_AKHVAudF9bdZ-sHt0jg?purpose=inline)
+
+[A view of a desert with a red planet in the distance - SeaArt AI](https://images.openai.com/static-rsc-4/OdWL8vwg7_86sTicJnCZwvtSiwBa705TTQ2T65RGPk4qlLWnfcftS_k2Pfckj1yH8OrjDvhWs4uP2CbBfWf9W01iAeK4HkYc0g-7wbNSu94sGFpCFUV0oTSYGdiCfuhvMrKVaVG0CBXewCxn7WpSGqubbqXGqVmqB2NBdwbqHXk?purpose=inline)
+
+[Humans log into a sci-fi camp on an alien planet :: Behance](https://images.openai.com/static-rsc-4/_dAL10dGcNABF-i0-1zaXKjVWkhyuaNT49H25QUYwlOyejh62MI02f45HHjgJFCUxr3jGU7X6I72VW-mFLGFZ9HyO3kZCpOWr4FXUGNtIoKvjK8o18if6szAMzAPukyL6FbXSQJJ0qoMq4Kx6fdN8TyR418AWNt9S-N7K4O3NJY?purpose=inline)
+
+["a small futuristic village near a lak..." | Gallery | Stablecog](https://images.openai.com/static-rsc-4/Yixai1PFsT8StXrbniLcxto75G2g01rDlGt4hc-6uSp1oOWlqwASpUWcT6Wji741BT4JbxpN9zr0XfHadpt-oh3QV3wpJqHTrKAKnehDXI_GLBUBDM7X87dKV9dCRCgpKrmZDo05KEaXgo0FrXUDNr1tkD9mfQz0HZDs9V8ZTms?purpose=inline)
+
+[Sunder - ESMA 3D](https://images.openai.com/static-rsc-4/HxA9Xqmb2wyMLvghxP4zRvf51w7qCKlmuOSgV7nLV-2ZHyOqs2t8ZJxHwmBpwNNRC6oqTml2I4JWpemA809sE3_TJIo7yPsxZ7gOXkKtRL671FD2uAanEpSasxULQXdOM_dBJe7vbJ0rsaAIRe2uBxhstpG2JYo3TdWvEIe80mY?purpose=inline)
+
+[Laboratory on frozen planet | Science fiction art, Concept art, Sci fi fantasy](https://images.openai.com/static-rsc-4/pg_EhrO52o2Nk9VFDo1O4Stf4thtxdo156j2WGKUeVn9f-P4g57c4zPkyqJhnWRh3Bd3qFKTTHuyEg_66IbgOtKhMzJ-3-TBzoQH8czO63KQ8OlDk_ot-M150jbxERsUR0FJ5p3jfIxwLPA07EzHOB1VYrcrJivIgglUKFQ5NFY?purpose=inline)
+
+[AI Art on Paradise Engineering : Future Civilization](https://images.openai.com/static-rsc-4/J8sE__V4EBar3XEsQqX7vnhnRtXlcpXtMuPdgvQ8ed2mBLpVuws_Ah3gVKksnAurBCGVljW7RRTGB5e6mvJ_egtDw7hzA_CnA5tMz2uiQ4gA1mydLukZ7tOh_TJCimP3T-uJzjeGkQGfXu3Ypi1hMa7ZMA7rBNfTKs0m4npcqUo?purpose=inline)
+
+[Ancient alien ring in desert ruins  – CreativeDigit'Art](https://images.openai.com/static-rsc-4/IhWtHOpgAsUG2PnfAIKTyidsX3sb_uao2zjLtyqTm0g4s_3TkG0epMJReQ8eSAev2Q6MZaTdH8K2_hFrgMds34nLVeqXJQVrYyyvucDlzu762_JI5KayS0uwL32t5-x1nzepwPidcBYWMdXN5RQo2fb3sk3VjMHhQFlgxRGfevw?purpose=inline)
+
+[The different types of moat creating sustainable competitive advantage in HealthTech](https://images.openai.com/static-rsc-4/NghtXKAs7qcZExwdIjmqc1hOC7EPGamvE7Jn_1B9ytzYURhm_X0sEcPgp61yq39IsYZTDsVNqkQvP2uVpfr4nptuwRlCBlD_DAEzUp6FSxjI66jezdBMpu3j3EXBHy43np14Fo0287Um7shfPUl2J_AwukfUwTmi-WwGMifYIlA?purpose=inline)
+
+[Approaching the Facility, Kevin Jick on ArtStation at https://www.artstation.com/artwork/znD8L | Sci fi landscape, Sci fi environment, Sci fi architecture](https://images.openai.com/static-rsc-4/3fovsjtHaRyVfKmIEtqqLwY9FElZ6beMHri9oGelkpJcOnDumqi2Ehh5WwXJhFkXHhcegZ9Hn3yy3LFeXAQubgVdAEBRwZ1dOpQ0kfrE4mMLhsYFI7iKcENWc1BuLuabjnsyrJ4YDHuKE1lrcAb_mOTn0DRHukkGtkOicssvBTQ?purpose=inline)
+
+[Openjourney prompt: human colony on unknown planet with r...](https://images.openai.com/static-rsc-4/6SFwEUPvxTG8DFzGhbcQBwNw0I-3zWCphSPC_83kJqUPIuRGbUrG4mfEjZzMS-KwZZyUApxZx-irITgJ6uvbclEI2pobzR92zMgaYL6VGGjkWkG2B28xfwWdfEzT6eLNB4vExZI_jpu2ziQ7hueCwaULsLxXgeMfTBILcbjqWY0?purpose=inline)
+
+[Meilleure carte graphique Marathon 2026 | Top 3 GPU](https://images.openai.com/static-rsc-4/Ewro4EYuvNK9nlhBjKyyyYw5ouQrHI6I47ZwLg69XrIDth6L-GOubZAmtpu7dB71PlbpvwxENkWJuOKKnLiKAZ5I6IYWISCFeGJbVdUsBxHN_JEvpf3YY1uOe0uQnNKVIJKhmpF-I_O2JK-sA8orEmxIuRJIwh841YfFeWijTFg?purpose=inline)
+
+[Cryogenic Exploration - Tangra AI Image Generator](https://images.openai.com/static-rsc-4/rXdVVo7nv6-qQEnT2-edOf9NIzNwy-0Q53dtozgMr-n-xg6CRu04zgV71GFDSO4c9xd85AcauuEBOaupO2ioz2yrF5ImHqM2OEAhSoDoratAHifq0ZSfBl5xUD9MaAMeEUK94z9tgrKD6Nx0bZAR-g6eiTHyP4kwXe7fa238Wn0?purpose=inline)
+
+Civilizações deverão depender de condições que permitam seu desenvolvimento.
+
+O sistema poderá gerar:
+
+- Povoados.
+- Cidades.
+- Bases científicas.
+- Estações de mineração.
+- Ruínas antigas.
+- Instalações tecnológicas.
+- Sistemas de transporte.
+- Infraestruturas subterrâneas.
+
+Não deverá existir uma cidade automaticamente em todo planeta.
+
+## **9. Sistema de renderização e física**
+
+Por último, tudo precisa existir fisicamente no mundo.
+
+- Terrenos com colisão.
+- Árvores com colisores.
+- Rochas com colisores.
+- Construções com colisores.
+- Água com sistema de interação.
+- Personagem com controlador físico.
+- Geração por chunks.
+- LOD para distâncias.
+- Carregamento e descarregamento inteligente.
+
+Assim resolvemos também o problema que você relatou inicialmente, de atravessar os objetos.
+
+# **10. Arquitetura técnica recomendada**
+
+Para evitar que o Google AI Studio crie um código enorme e difícil de manter, recomendo separar o projeto em módulos.
+
+**Estrutura sugerida do projeto**
+
+**Universe**
+
+StarGenerator
+
+GalaxyGenerator
+
+OrbitalMechanics
+
+**Planet**
+
+PlanetGenerator
+
+PlanetPhysics
+
+AtmosphereSimulator
+
+ClimateSimulator
+
+GeologyGenerator
+
+HydrologySimulator
+
+BiomeGenerator
+
+EcosystemGenerator
+
+CivilizationGenerator
+
+**World**
+
+TerrainGenerator
+
+VegetationGenerator
+
+CreatureSpawner
+
+StructureGenerator
+
+ChunkManager
+
+LODManager
+
+CollisionManager
+
+**Core**
+
+SeedManager
+
+WorldDataManager
+
+PlanetValidator
+
+Cada planeta deverá possuir um registro de dados persistente, por exemplo:
+
+```
+{
+  id: "planet_001",
+  seed: 847291,
+
+  star: {
+    type: "G",
+    luminosity: 1.0
+  },
+
+  orbit: {
+    semiMajorAxisAU: 1.0,
+    eccentricity: 0.02,
+    inclination: 2.5
+  },
+
+  physical: {
+    massEarth: 1.0,
+    radiusEarth: 1.0,
+    gravity: 1.0
+  },
+
+  atmosphere: {
+    pressureBar: 1.0,
+    nitrogen: 0.78,
+    oxygen: 0.21,
+    co2: 0.0004
+  },
+
+  climate: {
+    averageTemperatureK: 288,
+    humidity: 65
+  },
+
+  biosphere: {
+    lifeExists: true,
+    biodiversity: 0.8
+  }
+}
+```
+
+Esse é apenas um exemplo de estrutura de dados, não um planeta que o jogo deverá gerar obrigatoriamente. A composição atmosférica precisa ser normalizada, validada e compatível com os parâmetros físicos.
+
+# **11. Ordem de implementação no Google AI Studio**
+
+Não recomendo mandar implementar tudo de uma vez. Divida em etapas para que o Gemini consiga preservar o código e testar cada módulo.
+
+1. **Etapa 1 — Análise do projeto atual**
+
+   Identificar linguagem, motor, arquitetura, gerador atual, dependências e problemas existentes. Não alterar nada ainda.
+2. **Etapa 2 — Estrelas e órbitas**
+
+   Implementar tipos estelares, luminosidade, distâncias, excentricidades e cálculos orbitais.
+3. **Etapa 3 — Física planetária e atmosfera**
+
+   Implementar massa, raio, gravidade, temperatura, pressão, composição gasosa e retenção atmosférica.
+4. **Etapa 4 — Clima e geologia**
+
+   Implementar oceanos, relevo, circulação atmosférica, estações, chuvas e temperatura regional.
+5. **Etapa 5 — Biomas e ecossistemas**
+
+   Implementar vegetação, criaturas, biodiversidade e distribuição de espécies.
+6. **Etapa 6 — Civilizações**
+
+   Implementar habitantes, construções, ruínas, bases e tecnologias.
+7. **Etapa 7 — Mundo físico**
+
+   Implementar colisões, chunks, LOD, streaming e interação com o ambiente.
+8. **Etapa 8 — Integração e testes**
+
+   Verificar se todos os sistemas trabalham juntos e se os planetas gerados respeitam suas condições ambientais.
+
+# **12. Prompt principal para o Google AI Studio**
+
+Preparei uma instrução principal para você colar no Google AI Studio. Ela orienta o Gemini a analisar seu projeto antes de modificar o código, preservar o que já funciona e implementar os sistemas progressivamente.
+
+# PROJETO: SISTEMA PROCEDURAL DE GERAÇÃO PLANETÁRIA REALISTA
+
+Atue como um engenheiro sênior especializado em desenvolvimento de jogos espaciais, geração procedural, astronomia computacional, física planetária, climatologia, geologia e inteligência artificial aplicada a ecossistemas.
+
+Estou desenvolvendo um jogo espacial de exploração procedural semelhante a No Man's Sky.
+
+Já existe um sistema de geração de universos, galáxias, sistemas estelares e planetas. Entretanto, preciso ampliar esse sistema para que os planetas sejam gerados com características ambientais, físicas e biológicas coerentes com suas estrelas e órbitas.
+
+## OBJETIVO PRINCIPAL
+
+Desenvolver um sistema completo de geração planetária no qual cada planeta seja resultado de suas condições astronômicas, orbitais, físicas, atmosféricas, geológicas e climáticas.
+
+Não quero planetas com características aleatórias e independentes.
+
+Quero que todos os sistemas estejam interligados.
+
+## MÓDULO 1 — GERAÇÃO ESTELAR
+
+Implementar:
+
+- Tipos espectrais de estrelas.
+- Massa estelar.
+- Luminosidade.
+- Temperatura.
+- Raio.
+- Idade.
+- Evolução estelar simplificada.
+- Sistemas de estrelas individuais e possibilidade futura de sistemas binários.
+
+## MÓDULO 2 — MECÂNICA ORBITAL
+
+Cada planeta deverá possuir:
+
+- Distância orbital média.
+- Semi-eixo maior.
+- Excentricidade.
+- Inclinação orbital.
+- Período orbital.
+- Velocidade orbital.
+- Posição orbital.
+- Distância instantânea da estrela.
+
+Utilizar cálculos físicos consistentes com as leis de Kepler e a gravitação universal.
+
+Calcular a energia recebida considerando a luminosidade estelar e a distância orbital.
+
+## MÓDULO 3 — FÍSICA PLANETÁRIA
+
+Gerar:
+
+- Massa.
+- Raio.
+- Densidade.
+- Gravidade superficial.
+- Velocidade de escape.
+- Rotação.
+- Inclinação axial.
+- Campo magnético simplificado.
+- Composição interna.
+- Atividade geológica.
+
+As características deverão influenciar a atmosfera e a formação da superfície.
+
+## MÓDULO 4 — ATMOSFERA
+
+Criar um simulador atmosférico com:
+
+- Nitrogênio.
+- Oxigênio.
+- Dióxido de carbono.
+- Metano.
+- Hidrogênio.
+- Hélio.
+- Vapor de água.
+- Outros gases configuráveis.
+
+Calcular:
+
+- Pressão atmosférica.
+- Densidade.
+- Temperatura.
+- Efeito estufa.
+- Retenção atmosférica.
+- Proteção contra radiação.
+- Formação de nuvens.
+- Ventos.
+- Precipitação.
+- Tempestades.
+
+A atmosfera deverá depender da gravidade, temperatura, massa planetária, composição e atividade estelar.
+
+## MÓDULO 5 — TEMPERATURA E CLIMA
+
+Calcular a temperatura planetária considerando:
+
+- Luminosidade estelar.
+- Distância orbital.
+- Excentricidade.
+- Albedo.
+- Efeito estufa.
+- Pressão atmosférica.
+- Rotação.
+- Inclinação axial.
+- Oceanos.
+- Distribuição de calor.
+
+Implementar temperaturas regionais, variações sazonais, zonas climáticas e mudanças meteorológicas.
+
+## MÓDULO 6 — GEOLOGIA E HIDROLOGIA
+
+Gerar:
+
+- Continentes.
+- Oceanos.
+- Montanhas.
+- Planícies.
+- Desertos.
+- Vulcões.
+- Crateras.
+- Cânions.
+- Cavernas.
+- Rios.
+- Lagos.
+- Geleiras.
+- Recursos minerais.
+
+A geologia deverá ser compatível com a composição e as condições físicas do planeta.
+
+## MÓDULO 7 — BIOMAS
+
+Gerar biomas com base em temperatura, umidade, altitude, pressão, disponibilidade de água e composição ambiental.
+
+Possibilidades:
+
+- Florestas tropicais.
+- Florestas temperadas.
+- Desertos.
+- Savanas.
+- Tundras.
+- Regiões glaciais.
+- Pântanos.
+- Regiões vulcânicas.
+- Regiões montanhosas.
+- Biomas alienígenas.
+- Ecossistemas oceânicos.
+
+Não distribuir biomas aleatoriamente. Cada região deverá respeitar suas condições ambientais.
+
+## MÓDULO 8 — VIDA E BIODIVERSIDADE
+
+Criar geração procedural de:
+
+- Plantas.
+- Árvores.
+- Fungos.
+- Animais.
+- Criaturas voadoras.
+- Criaturas aquáticas.
+- Organismos subterrâneos.
+- Organismos extremófilos.
+
+Cada espécie deverá possuir requisitos ambientais, habitat, alimentação e características biológicas.
+
+A existência de vida deverá ser uma possibilidade probabilística, não uma obrigação em todos os planetas.
+
+## MÓDULO 9 — CIVILIZAÇÕES
+
+Criar um sistema opcional de geração de:
+
+- Povoados.
+- Cidades.
+- Bases.
+- Estações científicas.
+- Instalações de mineração.
+- Ruínas.
+- Civilizações alienígenas.
+- Tecnologias.
+- Infraestruturas.
+
+A geração deverá considerar a presença de vida inteligente e as condições do planeta.
+
+## MÓDULO 10 — GERAÇÃO FÍSICA DO MUNDO
+
+Implementar:
+
+- Terrenos com colisores.
+- Árvores e objetos com colisores.
+- Construções físicas.
+- Interação com o ambiente.
+- Sistema de chunks.
+- LOD.
+- Carregamento e descarregamento de regiões.
+- Otimização de memória.
+
+O personagem não poderá atravessar terrenos, árvores, rochas ou construções que deveriam ser sólidos.
+
+## MÓDULO 11 — DETERMINISMO E PERSISTÊNCIA
+
+Utilizar sementes procedurais.
+
+O mesmo planeta deverá ser reproduzido com a mesma seed e os mesmos parâmetros.
+
+Salvar os dados astronômicos, físicos, atmosféricos, climáticos e ecológicos do planeta.
+
+A exploração não deverá modificar aleatoriamente as características fundamentais do planeta.
+
+## MÓDULO 12 — VALIDAÇÃO CIENTÍFICA
+
+Criar um sistema de validação para verificar:
+
+- Coerência entre estrela e órbita.
+- Coerência entre energia recebida e temperatura.
+- Coerência entre gravidade e retenção atmosférica.
+- Coerência entre temperatura e água líquida.
+- Coerência entre clima e biomas.
+- Coerência entre biomas e espécies.
+- Coerência entre parâmetros físicos e geração do terreno.
+
+Utilizar aproximações científicas documentadas e parâmetros configuráveis.
+
+Não apresentar modelos simplificados como simulações científicas exatas.
+
+## REGRAS IMPORTANTES DE DESENVOLVIMENTO
+
+1. Primeiro analise todo o código existente.
+2. Identifique a linguagem, motor gráfico, arquitetura e sistemas já implementados.
+3. Não substitua o gerador atual sem necessidade.
+4. Não apague funcionalidades existentes.
+5. Não crie sistemas duplicados.
+6. Desenvolva módulos independentes e integráveis.
+7. Preserve a compatibilidade com o projeto atual.
+8. Teste cada módulo antes de avançar.
+9. Corrija erros antes de adicionar novos sistemas.
+10. Priorize desempenho para geração de milhares de planetas.
+11. Utilize geração por demanda e streaming para os mundos exploráveis.
+12. Mantenha os dados dos planetas sincronizados entre os módulos.
+
+## PRIMEIRA TAREFA
+
+Antes de escrever qualquer código, faça uma auditoria técnica do projeto atual.
+
+Apresente:
+
+- Arquitetura existente.
+- Sistemas já implementados.
+- Sistemas ausentes.
+- Problemas encontrados.
+- Arquivos que precisam ser modificados.
+- Novos módulos necessários.
+- Plano de integração.
+- Ordem recomendada de implementação.
+
+Não modifique o projeto nesta primeira etapa.
+
+Depois da auditoria, aguarde minha autorização para começar a implementação.
+
+O objetivo final é criar um universo procedural no qual cada planeta tenha identidade própria, características astronômicas coerentes, atmosfera, clima, geologia, biomas, ecossistemas e um mundo tridimensional fisicamente explorável.
+
+## **13. Como saber se o sistema está funcionando?**
+
+Crie estes cinco testes de referência:
+
+[CoRoT-7b | KÜRE Encyclopedia](https://images.openai.com/static-rsc-4/e4D8Uz2SIJlwyQTBnBiHUKYCQ7W7yk3lP_vyu3uzVW4OJbbWtKkiokTT920jD1RLNfnBnHDKRs6cywSPSmK23397C4bdcaDPXyaZY59TIakIGr6mnakweE4TmI8w7g2qfsUOOygBOo5ErEt0Bwm2zp4zHQy4Wn3_DOqjCOtiybk?purpose=inline)
+
+**Planeta A — Próximo da estrela**
+
+Temperatura elevada, pouca água superficial e condições extremas.
+
+[Planet Hestia | Caveduck](https://images.openai.com/static-rsc-4/_FbQmSqV8QRKwkXrl1eBFno8801Mijahd30Qv-P1w36O8ZXV-a_d92m-Uuz4G6z-H5Iprn3vSSu14dFzU16vhyLlm8_4VlGYVhedR2YDuyoEt3otI3ATg3qknyRY_yqbnU0AAJLn868G2ncCbaN8S1tZwRO_5VtOM1pjR_0ykyo?purpose=inline)
+
+**Planeta B — Condições temperadas**
+
+Possibilidade de oceanos, vegetação e ecossistemas.
+
+[The Best Text to Planet AI Generator (for Free)](https://images.openai.com/static-rsc-4/uk8jzPFMAIV2guAtoMhFBckh3Myo-akTY_YnOX1yFl_Y-T6D8apm0AJ6-W458FW9X6Y20JMlyCpiFw7sxZYo7pbyfhVle2Nm_-G3oQj-vEAZ95elN-zbEv1qT1tVeTkKfhpIHa5wj60khpphSwr-Lj0izAbTNGEnjFnlO9n3mUM?purpose=inline)
+
+**Planeta C — Distante da estrela**
+
+Baixas temperaturas e grandes regiões congeladas.
+
+[Júpiter em Ação: Abundância, Sorte e Expansão. - 🙏 religiao.app](https://images.openai.com/static-rsc-4/JhuXgMYB042DD6cvoCskJ8XDYyqigObPEY5BP_eXKhLfWfP985qMi0OJVXocQ-8_wHfY8U0A8hFDke2SroFBw05wJzUY7MAwcm_XEMOg49KfbPV7evKdtvLA6PI3MuB94HJGAEhIthq17vn0TBnrEsvC8W0u-J9mQ1_X2j5zwVY?purpose=inline)
+
+**Planeta D — Gigante gasoso**
+
+Atmosfera profunda, tempestades e ausência de superfície sólida convencional.
+
+[Oceanic Planet 05, Shiny Man in 2025 | Planets art, Planets and moons, Space art](https://images.openai.com/static-rsc-4/ILhibc34emfKo3sDjGUzaoFQMPY6pnLsLZfchvn5las2_IfMEaktWrJoqYlnyVgTzlrNXY5rbGSXl0zw13zjJhpa_jX9-M1nz35LfbiyqfeCHmJwTtTpJ47oFTw3dxgvbRqy3QbJlBMAIya0-vesfgh6a3Ar1OfCwCMmpMjSsSc?purpose=inline)
+
+**Planeta E — Mundo oceânico**
+
+Grande cobertura de água e ecossistemas marinhos potenciais.
+
+**Um detalhe muito importante:** a distância orbital não deve ser o único fator de classificação. Um planeta próximo de uma estrela fraca pode ser frio; um planeta distante de uma estrela muito luminosa pode ser quente. É justamente por isso que precisamos dos cálculos integrados.
+
+## **Minha sugestão para a próxima evolução**
+
+Eu acrescentaria posteriormente um **Painel de Controle Planetário**, onde você pudesse selecionar qualquer planeta e visualizar seus parâmetros.
+
+Por exemplo:
+
+- Temperatura média e máxima.
+- Composição atmosférica.
+- Gravidade.
+- Pressão.
+- Distância orbital.
+- Biomas existentes.
+- Percentual de oceanos.
+- Biodiversidade.
+- Possibilidade de vida.
+- Condições de habitabilidade.
+
+Isso também facilitaria muito a depuração do gerador.
+
+**Minha recomendação:** comece enviando o prompt de auditoria ao Google AI Studio. Não autorize a implementação completa antes de ele apresentar a arquitetura e identificar como seu código atual funciona. Assim evitamos perder o que você já construiu.

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -7,6 +8,7 @@ import {
   Crosshair,
   Eye,
   Focus,
+  Globe2,
   Hammer,
   Map as MapIcon,
   Menu,
@@ -16,22 +18,32 @@ import {
   Rocket,
   Search,
   Sparkles,
+  Swords,
   Volume2,
   VolumeX,
+  Wrench,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { AtbCombatModal } from './components/AtbCombatModal';
 import { CatalogMorphsPanel } from './components/CatalogMorphsPanel';
 import { CowilaSocietyPanel } from './components/CowilaSocietyPanel';
 import { FleetPortalPanel } from './components/FleetPortalPanel';
 import { MasterPlanGovernancePanel } from './components/MasterPlanGovernancePanel';
+import { PlanetControlPanel } from './components/PlanetControlPanel';
+import { SpacecraftDiagnosticsPanel } from './components/SpacecraftDiagnosticsPanel';
 import {
   SpaceViewport,
   type GalaxyZoomCommand,
   type TouchControlState,
   type ViewportMode,
 } from './components/SpaceViewport';
+import {
+  createAtbEncounter,
+  type AtbCombatState,
+  type AtbContextKind,
+} from './game/combat/atbCombat';
 import {
   createCosmicGenerationDescriptor,
   createCosmicIdentity,
@@ -46,14 +58,22 @@ import {
   type McrCosmologyState,
   type UniverseGenealogyNode,
 } from './game/cosmology/mcrEngine';
+import {
+  advancePlanetEcology,
+  createInitialPlanetEcology,
+  type PlanetEcologyState,
+} from './game/ecology/ecologyEngine';
 import type {
   AutonomousAstroRecord,
   AutonomousExpansionState,
+  CombatLogStats,
   ConstructionModule,
   DeepSpaceCatalogObject,
   DiscoveryEntry,
   ExploredWorldRecord,
   GalacticSectorCoords,
+  GovernanceLaw,
+  NasaSpacecraftProbe,
   PlanetDefinition,
   ReadyConstructionPlacement,
   ResourceId,
@@ -64,13 +84,17 @@ import type {
   WorldTravelSaveState,
 } from './game/expansion/contracts';
 import {
+  catchUpAutonomousExpansion24h,
   createInitialAutonomousExpansionState,
   stepAutonomousExpansion64,
 } from './game/expansion/autonomousExpansion64';
 import {
   advanceWorldSocietyTicks,
   createInitialWorldSociety,
+  executeMarketTrade,
   proposeAndStartExpansion,
+  setSocietyGovernanceLaw,
+  type PlanetMarketQuote,
   type WorldSocietyState,
 } from './game/expansion/cowilaCosmicPlanner';
 import { EXPANDED_MODULE_CATALOG, getModuleDef } from './game/expansion/expandedCatalog';
@@ -105,6 +129,8 @@ import {
 } from './game/rendering/cng';
 import {
   clearSavedGameState,
+  exportSaveSnapshotJson,
+  importSaveSnapshotJson,
   loadSavedGameState,
   saveGameState,
 } from './game/saves/saveStore';
@@ -112,15 +138,28 @@ import { buildDeepSpaceCatalog } from './game/space/deepSpaceCatalog';
 import {
   calculateOrbitalMissionPlan,
   formatDsnLatency,
+  NASA_EYES_SPACECRAFT_PROBES,
 } from './game/space/nasaAstrophysics';
 import {
+  kelvinToCelsius,
+  type PropulsionMode,
+  type SpacecraftSimulationState,
+} from './game/space/spacecraftPhysics';
+import {
   createInitialSpacecraftState,
+  dispatchFleetExpedition,
+  repairSpacecraftState,
+  SPACECRAFT_CLASS_CATALOG,
+  switchSpacecraftClass,
+  type FleetExpedition,
+  type FleetMissionKind,
+  type SpacecraftClassId,
   type SpacecraftState,
   type TechNodeDefinition,
 } from './game/space/spacecraftSystem';
 import { cosmicAudio } from './game/three/audio';
 
-type AppTab = 'explore' | 'fleet' | 'catalog' | 'cowila' | 'masterplan';
+type AppTab = 'explore' | 'planet' | 'fleet' | 'catalog' | 'cowila' | 'masterplan';
 
 const INITIAL_TELEMETRY: TomasPlayerTelemetry = {
   health: 100,
@@ -208,8 +247,28 @@ export default function App() {
       autonomous: createInitialAutonomousExpansionState(),
       discoveries: [] as DiscoveryEntry[],
       societiesByWorld: createFreshSocieties(initialUniverse),
+      ecologyByWorld: {} as Record<string, PlanetEcologyState>,
+      fleetExpeditions: [] as FleetExpedition[],
+      combatStats: { battlesWon: 0, peacefulPacifications: 0, retreats: 0 } as CombatLogStats,
     };
-    return loadSavedGameState(defaults) ?? { ...defaults, schemaVersion: 3, savedAt: 0 };
+    const loaded = loadSavedGameState(defaults) ?? { ...defaults, schemaVersion: 3, savedAt: 0 };
+    if (loaded.autonomous?.enabled && loaded.savedAt > 0) {
+      const caught = catchUpAutonomousExpansion24h({
+        state: loaded.autonomous,
+        mcr: loaded.mcr,
+        societiesByWorld: loaded.societiesByWorld,
+        knownPlanets: initialUniverse.planetsById.values(),
+        exploredUniverseIds: loaded.exploredUniverseIds ?? [loaded.mcr.activeUniverseId],
+        activeWorldId: loaded.travelState.activeWorldId,
+      });
+      return {
+        ...loaded,
+        autonomous: caught.nextAutonomous,
+        mcr: caught.nextMcr,
+        societiesByWorld: caught.nextSocietiesByWorld,
+      };
+    }
+    return loaded;
   }, [initialMcr, initialRootNode.name, initialUniverse]);
 
   const [activeTab, setActiveTab] = useState<AppTab>('explore');
@@ -230,6 +289,16 @@ export default function App() {
   const [societiesByWorld, setSocietiesByWorld] = useState<Record<string, WorldSocietyState>>(
     savedBoot.societiesByWorld,
   );
+  const [ecologyByWorld, setEcologyByWorld] = useState<Record<string, PlanetEcologyState>>(
+    savedBoot.ecologyByWorld ?? {},
+  );
+  const [fleetExpeditions, setFleetExpeditions] = useState<FleetExpedition[]>(
+    savedBoot.fleetExpeditions ?? [],
+  );
+  const [combatStats, setCombatStats] = useState<CombatLogStats>(
+    savedBoot.combatStats ?? { battlesWon: 0, peacefulPacifications: 0, retreats: 0 },
+  );
+  const [activeCombat, setActiveCombat] = useState<AtbCombatState | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(
     savedBoot.savedAt > 0 ? savedBoot.savedAt : null,
   );
@@ -249,8 +318,11 @@ export default function App() {
   const [galaxySelection, setGalaxySelection] = useState<PlanetDefinition | null>(null);
   const [galaxyAstroSelection, setGalaxyAstroSelection] = useState<AutonomousAstroRecord | null>(null);
   const [deepCatalogSelection, setDeepCatalogSelection] = useState<DeepSpaceCatalogObject | null>(null);
+  const [nasaProbeSelection, setNasaProbeSelection] = useState<NasaSpacecraftProbe | null>(null);
   const [trackedTarget, setTrackedTarget] = useState<SpaceTrackableTarget | null>(null);
   const [trackingEnabled, setTrackingEnabled] = useState(true);
+  const [simTimeSpeedDaysPerSec, setSimTimeSpeedDaysPerSec] = useState<number>(1);
+  const [resetEpochNonce, setResetEpochNonce] = useState<number>(0);
   const [spaceTrackerTelemetry, setSpaceTrackerTelemetry] = useState<SpaceTrackerTelemetry | null>(null);
   const [galaxyZoomCommand, setGalaxyZoomCommand] = useState<GalaxyZoomCommand | null>(null);
   const [spaceSearchQuery, setSpaceSearchQuery] = useState('');
@@ -275,6 +347,9 @@ export default function App() {
     dist: number;
     speed: number;
   }>({ planet: null, dist: 99, speed: 0 });
+  const [flightSimTelemetry, setFlightSimTelemetry] = useState<SpacecraftSimulationState | null>(null);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [propulsionMode, setPropulsionMode] = useState<PropulsionMode>('chemical');
   const [fpsStats, setFpsStats] = useState<{ fps: number; ms: number }>({ fps: 60, ms: 16.7 });
   const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'success' | 'warn' } | null>(
     null,
@@ -431,6 +506,61 @@ export default function App() {
         luminositySolar: 1.9e11,
         discoveredAt: 1,
       },
+      {
+        id: 'astro-static-aurion-wh',
+        name: 'Buraco Branco Aurion-WH1',
+        kind: 'white-hole',
+        universeId: activeUniverseNode.universeId,
+        galaxyIndex: currentSector.galaxyIndex,
+        seed64: '00040020FFE8E101',
+        coordinates: { x: -24, y: 14, z: -36 },
+        colorHex: 0xe0f2fe,
+        luminositySolar: 34000,
+        discoveredAt: 1,
+      },
+      {
+        id: 'astro-static-lyra-felis-cst',
+        name: 'Constelação Lyra-Felis',
+        kind: 'constellation',
+        universeId: activeUniverseNode.universeId,
+        galaxyIndex: currentSector.galaxyIndex,
+        seed64: '000500150022C202',
+        coordinates: { x: 28, y: 16, z: 26 },
+        colorHex: 0xfde047,
+        luminositySolar: 4120,
+        discoveredAt: 1,
+        constellationStars: [
+          { x: -1.9, y: 0.6, z: -0.7 },
+          { x: -0.3, y: 1.5, z: 0.8 },
+          { x: 1.4, y: 0.9, z: 1.2 },
+          { x: 2.0, y: -0.7, z: -0.5 },
+          { x: 0.2, y: -1.4, z: -1.1 },
+        ],
+      },
+      {
+        id: 'astro-static-halley-cmt',
+        name: 'Cometa Halley-2061',
+        kind: 'comet',
+        universeId: activeUniverseNode.universeId,
+        galaxyIndex: currentSector.galaxyIndex,
+        seed64: '00060004FFFA0303',
+        coordinates: { x: -18, y: -7, z: 32 },
+        colorHex: 0x67e8f9,
+        luminositySolar: 8.5,
+        discoveredAt: 1,
+      },
+      {
+        id: 'astro-static-perseid-mtr',
+        name: 'Meteoro Perseidas-M4',
+        kind: 'meteor',
+        universeId: activeUniverseNode.universeId,
+        galaxyIndex: currentSector.galaxyIndex,
+        seed64: '0007FFF000120404',
+        coordinates: { x: 24, y: -9, z: -12 },
+        colorHex: 0xfb923c,
+        luminositySolar: 0.95,
+        discoveredAt: 1,
+      },
     ];
     return [...statics, ...autonomous.recentAstros];
   }, [activeUniverseNode.universeId, autonomous.recentAstros, currentSector.galaxyIndex]);
@@ -483,6 +613,19 @@ export default function App() {
       }
     }
 
+    const solarSys = universe.systems.find((s) => s.id === 'sys-nasa-solar');
+    if (solarSys) {
+      for (const probe of NASA_EYES_SPACECRAFT_PROBES) {
+        entries.push({
+          id: `search-probe-${probe.id}`,
+          label: probe.name,
+          subtitle: `NAIF ${probe.naifId} · ${probe.targetBodyName} · ${probe.dsnStation}`,
+          badge: 'Sonda NASA',
+          target: { kind: 'probe', id: probe.id, probe, system: solarSys },
+        });
+      }
+    }
+
     for (const astro of directoryAstros) {
       entries.push({
         id: `search-astro-${astro.id}`,
@@ -491,13 +634,21 @@ export default function App() {
         badge:
           astro.kind === 'black-hole'
             ? 'Buraco Negro'
-            : astro.kind === 'quasar'
-              ? 'Quasar'
-              : astro.kind === 'pulsar'
-                ? 'Pulsar'
-                : astro.kind === 'nebula'
-                  ? 'Nebulosa'
-                  : 'Cinturão',
+            : astro.kind === 'white-hole'
+              ? 'Buraco Branco'
+              : astro.kind === 'quasar'
+                ? 'Quasar'
+                : astro.kind === 'constellation'
+                  ? 'Constelação'
+                  : astro.kind === 'comet'
+                    ? 'Cometa'
+                    : astro.kind === 'meteor'
+                      ? 'Meteoro'
+                      : astro.kind === 'pulsar'
+                        ? 'Pulsar'
+                        : astro.kind === 'nebula'
+                          ? 'Nebulosa'
+                          : 'Cinturão',
         target: { kind: 'astro', id: astro.id, astro },
       });
     }
@@ -528,6 +679,7 @@ export default function App() {
   const trackedTargetLabel = useMemo(() => {
     if (!trackedTarget) return null;
     if (trackedTarget.kind === 'planet') return trackedTarget.planet.name;
+    if (trackedTarget.kind === 'probe') return trackedTarget.probe.name;
     if (trackedTarget.kind === 'star-system') return trackedTarget.system.name;
     if (trackedTarget.kind === 'astro') return trackedTarget.astro.name;
     if (trackedTarget.kind === 'deep-star') return trackedTarget.deepObject.name;
@@ -536,6 +688,8 @@ export default function App() {
 
   const activeSociety =
     societiesByWorld[activePlanet.id] ?? createInitialWorldSociety(activePlanet);
+  const activeEcology =
+    ecologyByWorld[activePlanet.id] ?? createInitialPlanetEcology(activePlanet);
 
   const visitedWorldIds = useMemo(
     () => new Set(Object.keys(travelState.worlds)),
@@ -604,8 +758,8 @@ export default function App() {
 
   // Auto-save contínuo
   const saveTimerRef = useRef<number | null>(null);
-  const persistCurrentState = useCallback(() => {
-    const ok = saveGameState({
+  const buildCurrentSaveData = useCallback(
+    () => ({
       cngMode,
       opening,
       telemetry,
@@ -616,20 +770,31 @@ export default function App() {
       autonomous,
       discoveries,
       societiesByWorld,
-    });
+      ecologyByWorld,
+      fleetExpeditions,
+      combatStats,
+    }),
+    [
+      autonomous,
+      cngMode,
+      combatStats,
+      discoveries,
+      ecologyByWorld,
+      exploredUniverseIds,
+      fleetExpeditions,
+      mcr,
+      opening,
+      societiesByWorld,
+      spacecraft,
+      telemetry,
+      travelState,
+    ],
+  );
+
+  const persistCurrentState = useCallback(() => {
+    const ok = saveGameState(buildCurrentSaveData());
     if (ok) setLastSavedAt(Date.now());
-  }, [
-    autonomous,
-    cngMode,
-    opening,
-    telemetry,
-    spacecraft,
-    travelState,
-    mcr,
-    exploredUniverseIds,
-    discoveries,
-    societiesByWorld,
-  ]);
+  }, [buildCurrentSaveData]);
 
   useEffect(() => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -641,7 +806,7 @@ export default function App() {
     };
   }, [persistCurrentState]);
 
-  // Motor autônomo contínuo de 64 bits (2^64): gera sem parar universos, galáxias, setores, astros, sistemas e mundos
+  // Motor autônomo contínuo 24/7 de 64 bits (Web Worker + Catch-Up 24h)
   const autonomousRuntimeRef = useRef({
     autonomous,
     mcr,
@@ -687,10 +852,65 @@ export default function App() {
 
   useEffect(() => {
     if (!autonomous.enabled) return;
-    const interval = window.setInterval(() => {
-      runAutonomousCycles(1);
-    }, Math.max(450, autonomous.intervalMs));
-    return () => window.clearInterval(interval);
+
+    let worker: Worker | null = null;
+    let fallbackInterval: number | null = null;
+
+    try {
+      if (typeof Worker !== 'undefined') {
+        worker = new Worker(new URL('./game/expansion/multiverse24h.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        worker.onmessage = (evt: MessageEvent<{ type?: string; steps?: number }>) => {
+          if (evt.data?.type === 'tick') {
+            runAutonomousCycles(evt.data.steps ?? 1);
+          }
+        };
+        worker.postMessage({ type: 'start', intervalMs: Math.max(450, autonomous.intervalMs) });
+      } else {
+        fallbackInterval = window.setInterval(() => {
+          runAutonomousCycles(1);
+        }, Math.max(450, autonomous.intervalMs));
+      }
+    } catch {
+      fallbackInterval = window.setInterval(() => {
+        runAutonomousCycles(1);
+      }, Math.max(450, autonomous.intervalMs));
+    }
+
+    const handleVisibilityResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      const snap = autonomousRuntimeRef.current;
+      const caught = catchUpAutonomousExpansion24h({
+        state: snap.autonomous,
+        mcr: snap.mcr,
+        societiesByWorld: snap.societiesByWorld,
+        knownPlanets: snap.universePlanets.values(),
+        exploredUniverseIds: snap.exploredUniverseIds,
+        activeWorldId: snap.activeWorldId,
+      });
+      if (caught.caughtUpTicks > 0) {
+        autonomousRuntimeRef.current.autonomous = caught.nextAutonomous;
+        autonomousRuntimeRef.current.mcr = caught.nextMcr;
+        autonomousRuntimeRef.current.societiesByWorld = caught.nextSocietiesByWorld;
+        setAutonomous(caught.nextAutonomous);
+        setMcr(caught.nextMcr);
+        setSocietiesByWorld(caught.nextSocietiesByWorld);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityResume);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityResume);
+      if (worker) {
+        worker.postMessage({ type: 'stop' });
+        worker.terminate();
+      }
+      if (fallbackInterval !== null) {
+        window.clearInterval(fallbackInterval);
+      }
+    };
   }, [autonomous.enabled, autonomous.intervalMs, runAutonomousCycles]);
 
   const show3DViewport = activeTab === 'explore';
@@ -1071,22 +1291,181 @@ export default function App() {
     });
     cosmicAudio.playBuildPlace();
     setQuickBuildOpen(false);
+    setEcologyByWorld((prev) => ({
+      ...prev,
+      [activePlanet.id]: advancePlanetEcology(
+        prev[activePlanet.id] ?? createInitialPlanetEcology(activePlanet),
+        activePlanet,
+        completedState,
+        discoveries.length,
+      ),
+    }));
     pushNotice(`${def.displayName} implantado na cena 3D de ${activePlanet.name}.`, 'success');
-  }, [activePlanet, activeSociety, playerCoords.x, playerCoords.z, pushNotice, selectedQuickModule, telemetry.inventory]);
+  }, [activePlanet, activeSociety, discoveries.length, playerCoords.x, playerCoords.z, pushNotice, selectedQuickModule, telemetry.inventory]);
 
   const handleAdvanceTicks = useCallback(
     (ticks: number) => {
+      const nextSoc = advanceWorldSocietyTicks(
+        societiesByWorld[activePlanet.id] ?? createInitialWorldSociety(activePlanet),
+        activePlanet,
+        ticks,
+      );
       setSocietiesByWorld((prev) => ({
         ...prev,
-        [activePlanet.id]: advanceWorldSocietyTicks(
-          prev[activePlanet.id] ?? createInitialWorldSociety(activePlanet),
+        [activePlanet.id]: nextSoc,
+      }));
+      setEcologyByWorld((prev) => ({
+        ...prev,
+        [activePlanet.id]: advancePlanetEcology(
+          prev[activePlanet.id] ?? createInitialPlanetEcology(activePlanet),
           activePlanet,
-          ticks,
+          nextSoc,
+          discoveries.length,
         ),
       }));
       pushNotice(`Simulação avançada +${ticks} ticks em ${activePlanet.name}.`, 'info');
     },
+    [activePlanet, discoveries.length, pushNotice, societiesByWorld],
+  );
+
+  const handleChangeGovernanceLaw = useCallback(
+    (law: GovernanceLaw) => {
+      setSocietiesByWorld((prev) => {
+        const cur = prev[activePlanet.id] ?? createInitialWorldSociety(activePlanet);
+        return { ...prev, [activePlanet.id]: setSocietyGovernanceLaw(cur, law) };
+      });
+      pushNotice(`Diretriz de Governança Cowila atualizada em ${activePlanet.name}.`, 'success');
+    },
     [activePlanet, pushNotice],
+  );
+
+  const handleMarketTrade = useCallback(
+    (action: 'buy' | 'sell', quote: PlanetMarketQuote, amount: number) => {
+      const res = executeMarketTrade({
+        action,
+        resource: quote.resource,
+        amount,
+        quote,
+        credits: telemetry.credits,
+        inventory: telemetry.inventory,
+      });
+      if (!res.ok) {
+        pushNotice(res.summary, 'warn');
+        return;
+      }
+      setTelemetry((prev) => ({
+        ...prev,
+        credits: res.nextCredits,
+        inventory: res.nextInventory,
+      }));
+      cosmicAudio.playBuildPlace();
+      pushNotice(res.summary, 'success');
+    },
+    [pushNotice, telemetry.credits, telemetry.inventory],
+  );
+
+  const handleDispatchFleet = useCallback(
+    (kind: FleetMissionKind) => {
+      const targetName =
+        kind === 'telemetry-nasa'
+          ? 'Rede NASA Deep Space Network'
+          : kind === 'mining-belt'
+            ? `Cinturão de ${activeSystem.name}`
+            : `Setor 2⁶⁴ G${autonomous.currentGalaxyIndex + 1}`;
+      const exp = dispatchFleetExpedition(spacecraft, targetName, kind);
+      setFleetExpeditions((prev) => [exp, ...prev].slice(0, 6));
+      pushNotice(`Frota Cowila: ${exp.vesselName} despachada para ${targetName}.`, 'info');
+    },
+    [activeSystem.name, autonomous.currentGalaxyIndex, pushNotice, spacecraft],
+  );
+
+  const handleClaimFleetExpedition = useCallback(
+    (expeditionId: string) => {
+      const exp = fleetExpeditions.find((e) => e.id === expeditionId);
+      if (!exp || exp.claimed) return;
+      setFleetExpeditions((prev) =>
+        prev.map((e) => (e.id === expeditionId ? { ...e, claimed: true } : e)),
+      );
+      setTelemetry((prev) => ({
+        ...prev,
+        credits: prev.credits + exp.rewardCredits,
+        nanites: prev.nanites + exp.rewardNanites,
+        inventory: {
+          ...prev.inventory,
+          [exp.rewardResource]: (prev.inventory[exp.rewardResource] ?? 0) + exp.rewardAmount,
+        },
+      }));
+      cosmicAudio.playDiscoveryChime();
+      pushNotice(
+        `${exp.vesselName} retornou: +${exp.rewardCredits} Cr, +${exp.rewardNanites} Na e +${exp.rewardAmount} ${exp.rewardResource}!`,
+        'success',
+      );
+    },
+    [fleetExpeditions, pushNotice],
+  );
+
+  const handleOpenAtbEncounter = useCallback(
+    (context: AtbContextKind) => {
+      setActiveCombat(
+        createAtbEncounter({
+          context,
+          planet: activePlanet,
+          playerHp: telemetry.health,
+          playerMaxHp: telemetry.maxHealth,
+          playerShield: telemetry.hazardShield,
+        }),
+      );
+    },
+    [activePlanet, telemetry.hazardShield, telemetry.health, telemetry.maxHealth],
+  );
+
+  const handleFinishAtbCombat = useCallback(
+    (outcome: AtbCombatState) => {
+      setActiveCombat(null);
+      if (outcome.status === 'victory-combat' || outcome.status === 'victory-pacified') {
+        const isPacified = outcome.status === 'victory-pacified';
+        const bonusCredits = outcome.enemy.rewardCredits + (isPacified ? 120 : 0);
+        const bonusNanites = outcome.enemy.rewardNanites + (isPacified ? 15 : 0);
+        setTelemetry((prev) => ({
+          ...prev,
+          credits: prev.credits + bonusCredits,
+          nanites: prev.nanites + bonusNanites,
+          health: Math.max(20, outcome.playerHp),
+          hazardShield: Math.max(15, outcome.playerShield),
+        }));
+        setCombatStats((prev) => ({
+          ...prev,
+          battlesWon: prev.battlesWon + (isPacified ? 0 : 1),
+          peacefulPacifications: prev.peacefulPacifications + (isPacified ? 1 : 0),
+          lastEnemyName: outcome.enemy.name,
+        }));
+        if (isPacified) {
+          setEcologyByWorld((prev) => ({
+            ...prev,
+            [activePlanet.id]: advancePlanetEcology(
+              prev[activePlanet.id] ?? createInitialPlanetEcology(activePlanet),
+              activePlanet,
+              activeSociety,
+              discoveries.length,
+              1,
+            ),
+          }));
+        }
+        cosmicAudio.playDiscoveryChime();
+        pushNotice(
+          `${isPacified ? 'Pacificação científica' : 'Vitória ATB'} vs ${outcome.enemy.name}: +${bonusCredits} Cr · +${bonusNanites} Na.`,
+          'success',
+        );
+      } else {
+        setCombatStats((prev) => ({
+          ...prev,
+          retreats: prev.retreats + 1,
+          lastEnemyName: outcome.enemy.name,
+        }));
+        pushNotice('Retorno tático concluído sem perdas críticas.', 'info');
+      }
+    },
+    [activePlanet, activeSociety, discoveries.length, pushNotice],
   );
 
   const handleSimulateDistantGalaxy = useCallback(() => {
@@ -1161,8 +1540,71 @@ export default function App() {
     }));
     setSpacecraft((prev) => ({ ...prev, fuel: prev.maxFuel, warpCharges: prev.warpCharges + 1 }));
     cosmicAudio.playBuildPlace();
-    pushNotice('Tanques da Nave Alfa abastecidos para 100% e +1 carga de dobra.', 'success');
+    pushNotice('Tanques da nave abastecidos para 100% e +1 carga de dobra.', 'success');
   }, [pushNotice, telemetry.inventory.carbon, telemetry.inventory.sodium]);
+
+  const handleSelectShipClass = useCallback(
+    (shipClass: SpacecraftClassId) => {
+      setSpacecraft((prev) => switchSpacecraftClass(prev, shipClass));
+      const spec = SPACECRAFT_CLASS_CATALOG[shipClass];
+      cosmicAudio.playBuildPlace();
+      pushNotice(`Nave configurada: ${spec.defaultShipName} (${spec.label}).`, 'success');
+    },
+    [pushNotice],
+  );
+
+  const handleRepairShip = useCallback(() => {
+    const isDestroyed = Boolean(flightSimTelemetry?.destroyed) || spacecraft.hullIntegrity <= 0;
+    const ferriteCost = isDestroyed ? 25 : 15;
+    const crystalCost = isDestroyed ? 10 : 0;
+    if ((telemetry.inventory.ferrite ?? 0) < ferriteCost || (telemetry.inventory.crystal ?? 0) < crystalCost) {
+      pushNotice(
+        isDestroyed
+          ? 'Precisa 25 Ferrita e 10 Cristal para reconstruir a nave.'
+          : 'Precisa 15 Ferrita para reparar os sistemas da nave.',
+        'warn',
+      );
+      return;
+    }
+    setTelemetry((prev) => ({
+      ...prev,
+      inventory: {
+        ...prev.inventory,
+        ferrite: prev.inventory.ferrite - ferriteCost,
+        crystal: prev.inventory.crystal - crystalCost,
+      },
+    }));
+    setSpacecraft((prev) => repairSpacecraftState(prev));
+    cosmicAudio.playDiscoveryChime();
+    pushNotice(
+      isDestroyed
+        ? 'Fuselagem reconstruída e todos os 10 sistemas restaurados para 100%.'
+        : 'Reparo estrutural concluído em todos os componentes da nave.',
+      'success',
+    );
+  }, [flightSimTelemetry?.destroyed, pushNotice, spacecraft.hullIntegrity, telemetry.inventory.crystal, telemetry.inventory.ferrite]);
+
+  const handleFlightSimTelemetry = useCallback((sim: SpacecraftSimulationState) => {
+    setFlightSimTelemetry(sim);
+    setSpacecraft((prev) => {
+      if (
+        Math.abs(prev.fuel - sim.fuelPct) < 0.8 &&
+        Math.abs(prev.hullIntegrity - sim.hullIntegrityPct) < 0.8 &&
+        Math.abs((prev.shieldsPct ?? 100) - sim.shieldsPct) < 2 &&
+        prev.hullIntegrity > 0 === !sim.destroyed
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        fuel: sim.fuelPct,
+        hullIntegrity: sim.hullIntegrityPct,
+        shieldsPct: sim.shieldsPct,
+        lifeSupportPct: sim.lifeSupportPct,
+        components: { ...sim.components },
+      };
+    });
+  }, []);
 
   const handleTogglePublishDiscovery = useCallback((id: string) => {
     setDiscoveries((prev) =>
@@ -1479,33 +1921,45 @@ export default function App() {
     setTrackingEnabled(true);
     setSpaceSearchOpen(false);
 
+    if (target.kind === 'probe') {
+      setGalaxySelection(null);
+      setGalaxyAstroSelection(null);
+      setDeepCatalogSelection(null);
+      setNasaProbeSelection(target.probe);
+      return;
+    }
     if (target.kind === 'planet') {
       setGalaxyAstroSelection(null);
       setDeepCatalogSelection(null);
+      setNasaProbeSelection(null);
       setGalaxySelection(target.planet);
       return;
     }
     if (target.kind === 'star-system') {
       setGalaxyAstroSelection(null);
       setDeepCatalogSelection(null);
+      setNasaProbeSelection(null);
       setGalaxySelection(target.system.planets[0] ?? null);
       return;
     }
     if (target.kind === 'astro') {
       setGalaxySelection(null);
       setDeepCatalogSelection(null);
+      setNasaProbeSelection(null);
       setGalaxyAstroSelection(target.astro);
       return;
     }
     if (target.kind === 'deep-star') {
       setGalaxySelection(null);
       setGalaxyAstroSelection(null);
+      setNasaProbeSelection(null);
       setDeepCatalogSelection(target.deepObject);
       return;
     }
     // ship
     setGalaxyAstroSelection(null);
     setDeepCatalogSelection(null);
+    setNasaProbeSelection(null);
     setGalaxySelection(target.planet);
   }, []);
 
@@ -1542,11 +1996,44 @@ export default function App() {
     setTravelState(createFreshTravelState(freshCatalog, freshRoot.name));
     setDiscoveries([]);
     setSocietiesByWorld(createFreshSocieties(freshCatalog));
+    setEcologyByWorld({});
+    setFleetExpeditions([]);
+    setCombatStats({ battlesWon: 0, peacefulPacifications: 0, retreats: 0 });
     setViewportSubMode('planet');
     setActiveTab('explore');
     setLastSavedAt(null);
     pushNotice('Missão reiniciada no Planeta 001 (Androide Híbrido a bordo da Nave Alfa).', 'info');
   }, [pushNotice]);
+
+  const handleExportSaveJson = useCallback(
+    () => exportSaveSnapshotJson(buildCurrentSaveData()),
+    [buildCurrentSaveData],
+  );
+
+  const handleImportSaveJson = useCallback(
+    (jsonText: string) => {
+      const migrated = importSaveSnapshotJson(jsonText, buildCurrentSaveData());
+      if (!migrated) return false;
+      setCngMode(migrated.cngMode);
+      setOpening(migrated.opening);
+      setTelemetry(migrated.telemetry);
+      setSpacecraft(migrated.spacecraft);
+      setTravelState(migrated.travelState);
+      setMcr(migrated.mcr);
+      setExploredUniverseIds(migrated.exploredUniverseIds ?? [migrated.mcr.activeUniverseId]);
+      if (migrated.autonomous) setAutonomous(migrated.autonomous);
+      setDiscoveries(migrated.discoveries);
+      setSocietiesByWorld(migrated.societiesByWorld);
+      if (migrated.ecologyByWorld) setEcologyByWorld(migrated.ecologyByWorld);
+      if (migrated.fleetExpeditions) setFleetExpeditions(migrated.fleetExpeditions);
+      if (migrated.combatStats) setCombatStats(migrated.combatStats);
+      saveGameState(migrated);
+      setLastSavedAt(Date.now());
+      pushNotice('Save v3 importado e sincronizado com sucesso!', 'success');
+      return true;
+    },
+    [buildCurrentSaveData, pushNotice],
+  );
 
   const cycleMorphForm = useCallback(() => {
     if (telemetry.unlockedForms.length <= 1) return;
@@ -1567,6 +2054,7 @@ export default function App() {
 
   const navItems: ReadonlyArray<readonly [AppTab, string]> = [
     ['explore', 'Explorar 3D'],
+    ['planet', 'Painel Planetário'],
     ['fleet', 'Nave & Portais'],
     ['catalog', 'Catálogo & Formas'],
     ['cowila', 'Cowila & MCR'],
@@ -1768,7 +2256,7 @@ export default function App() {
             activeSystem={activeSystem}
             systems={universe.systems}
             galaxyIndex={currentSector.galaxyIndex}
-            autonomousAstros={autonomous.recentAstros}
+            autonomousAstros={directoryAstros}
             placements={allPlacements}
             visorActive={visorActive}
             cameraPreset={cameraPreset}
@@ -1778,8 +2266,12 @@ export default function App() {
             trackedTarget={trackedTarget}
             trackingEnabled={trackingEnabled}
             galaxyZoomCommand={galaxyZoomCommand}
+            simTimeSpeedDaysPerSec={simTimeSpeedDaysPerSec}
+            resetEpochNonce={resetEpochNonce}
             activeFormId={telemetry.activeFormId}
             dualGravityActive={mcr.dualGravityMode === 'dual-repulsivo'}
+            spacecraft={spacecraft}
+            propulsionMode={propulsionMode}
             cngProfile={cngProfile}
             softwareRenderer={capabilities.softwareRenderer}
             touchInputRef={touchInputRef}
@@ -1805,6 +2297,7 @@ export default function App() {
             onSpaceTrackerTelemetry={setSpaceTrackerTelemetry}
             onPlayerMove={handlePlayerMove}
             onFlightTelemetry={(planet, dist, speed) => setFlightNearest({ planet, dist, speed })}
+            onFlightSimTelemetry={handleFlightSimTelemetry}
             onPerformanceSample={(fps, ms) => setFpsStats({ fps, ms })}
             onToggleVisor={() => setVisorActive((v) => !v)}
             onToggleMap={() =>
@@ -1814,6 +2307,7 @@ export default function App() {
                   setGalaxySelection(null);
                   setGalaxyAstroSelection(null);
                   setDeepCatalogSelection(null);
+                  setNasaProbeSelection(null);
                   setGalaxyFocusSystemId(activeSystem.id);
                   setGalaxyFocusTrigger((n) => n + 1);
                   setTrackedTarget({
@@ -1886,22 +2380,60 @@ export default function App() {
                 </div>
 
                 {spaceTrackerTelemetry && (
-                  <div className="font-mono-tabular flex items-center justify-between gap-1.5 rounded-md border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px] text-slate-300">
-                    <span className="truncate">
-                      {spaceTrackerTelemetry.scaleLabel} · Cam ({spaceTrackerTelemetry.cameraPosition.x},{' '}
-                      {spaceTrackerTelemetry.cameraPosition.y}, {spaceTrackerTelemetry.cameraPosition.z})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setTrackingEnabled((v) => !v)}
-                      className={`rounded px-1.5 py-0.5 text-[9px] font-semibold shrink-0 ${
-                        trackingEnabled && trackedTargetLabel
-                          ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
-                          : 'bg-slate-800 text-slate-400 border border-slate-700'
-                      }`}
-                    >
-                      {trackingEnabled && trackedTargetLabel ? 'Rastreio ON' : 'Rastreio OFF'}
-                    </button>
+                  <div className="space-y-1">
+                    <div className="font-mono-tabular flex items-center justify-between gap-1.5 rounded-md border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px] text-slate-300">
+                      <span className="truncate">
+                        {spaceTrackerTelemetry.scaleLabel} · Cam ({spaceTrackerTelemetry.cameraPosition.x},{' '}
+                        {spaceTrackerTelemetry.cameraPosition.y}, {spaceTrackerTelemetry.cameraPosition.z})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTrackingEnabled((v) => !v)}
+                        className={`rounded px-1.5 py-0.5 text-[9px] font-semibold shrink-0 ${
+                          trackingEnabled && trackedTargetLabel
+                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
+                            : 'bg-slate-800 text-slate-400 border border-slate-700'
+                        }`}
+                      >
+                        {trackingEnabled && trackedTargetLabel ? 'Rastreio ON' : 'Rastreio OFF'}
+                      </button>
+                    </div>
+                    <div className="font-mono-tabular flex items-center justify-between gap-1 rounded-md border border-slate-800/90 bg-slate-950/75 px-2 py-1 text-[9px] text-slate-300">
+                      <span className="truncate text-emerald-300">
+                        J2000: {spaceTrackerTelemetry.simEpochIso ?? 'Atual'}
+                      </span>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {(
+                          [
+                            [0, '||'],
+                            [1 / 86400, 'Real'],
+                            [1, '1d/s'],
+                            [15, '15d/s'],
+                            [365, '1a/s'],
+                          ] as const
+                        ).map(([spd, lbl]) => (
+                          <button
+                            key={lbl}
+                            type="button"
+                            onClick={() => setSimTimeSpeedDaysPerSec(spd)}
+                            className={`rounded px-1 py-0.5 text-[9px] font-semibold ${
+                              Math.abs(simTimeSpeedDaysPerSec - spd) < 1e-6
+                                ? 'bg-sky-500 text-slate-950'
+                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setResetEpochNonce((n) => n + 1)}
+                          className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-semibold text-emerald-200 hover:bg-emerald-500/35"
+                        >
+                          Hoje
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -2083,26 +2615,127 @@ export default function App() {
           </div>
         )}
 
-        {/* Painel de Pouso no Modo Voo Espacial */}
-        {show3DViewport && viewportSubMode === 'flight' && flightNearest.planet && (
-          <div className="absolute top-20 right-3 z-20 w-64 rounded-xl border border-slate-700 bg-[#0a0f1d]/95 p-3.5 shadow-xl sm:right-4 sm:w-76 sm:p-4">
-            <p className="text-[11px] text-sky-400">
-              Sensor Orbital · {flightNearest.dist.toFixed(1)} ua
-            </p>
-            <h3 className="font-display mt-0.5 text-base font-bold text-slate-50 sm:text-lg">
-              {flightNearest.planet.name}
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {getBiomeLabel(flightNearest.planet.biome)} · {flightNearest.planet.temperatureC}°C
-            </p>
-            <button
-              type="button"
-              onClick={() => handleLandFromFlight(flightNearest.planet!)}
-              className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-            >
-              <PlaneLanding className="h-4 w-4" />
-              Aproximar &amp; Pousar
-            </button>
+        {/* Cabine de Navegação Espacial & Sensor de Pouso (Modo Voo · Física Completa) */}
+        {show3DViewport && viewportSubMode === 'flight' && (
+          <div className="absolute top-16 right-3 z-20 w-72 rounded-xl border border-slate-700 bg-[#0a0f1d]/95 p-3.5 shadow-xl sm:top-20 sm:right-4 sm:w-88 sm:p-4">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-sky-400">
+              <span className="truncate font-semibold">
+                Cabine · {spacecraft.shipName}
+              </span>
+              <span
+                className={`font-mono-tabular font-semibold ${
+                  (flightSimTelemetry?.hullIntegrityPct ?? spacecraft.hullIntegrity) < 40
+                    ? 'text-rose-300'
+                    : 'text-emerald-300'
+                }`}
+              >
+                Casco {Math.round(flightSimTelemetry?.hullIntegrityPct ?? spacecraft.hullIntegrity)}%
+              </span>
+            </div>
+
+            <div className="font-mono-tabular mt-1.5 grid grid-cols-3 gap-1.5 rounded-lg border border-slate-800 bg-slate-950/75 p-2 text-[10px] text-slate-300">
+              <div>
+                Vel: {flightSimTelemetry ? `${Math.round(flightSimTelemetry.speedMs)} m/s` : `${Math.round(flightNearest.speed)} u/s`}
+              </div>
+              <div>
+                Temp: {flightSimTelemetry ? `${Math.round(kelvinToCelsius(flightSimTelemetry.hullTempK))}°C` : '15°C'}
+              </div>
+              <div>
+                Esc: {Math.round(flightSimTelemetry?.shieldsPct ?? spacecraft.shieldsPct ?? 100)}%
+              </div>
+              <div>Comb: {Math.round(flightSimTelemetry?.fuelPct ?? spacecraft.fuel)}%</div>
+              <div>Motores: {Math.round(flightSimTelemetry?.enginePowerPct ?? 100)}%</div>
+              <div>
+                Grav: {flightSimTelemetry ? `${flightSimTelemetry.localGravityG.toFixed(2)}g` : '0.00g'}
+              </div>
+            </div>
+
+            {flightSimTelemetry && flightSimTelemetry.activeAlerts.length > 0 && (
+              <div className="mt-2 rounded-md border border-rose-500/45 bg-rose-950/45 px-2 py-1 font-mono text-[10px] font-semibold text-rose-200">
+                ▲ {flightSimTelemetry.activeAlerts[0]}
+              </div>
+            )}
+
+            {flightNearest.planet && (
+              <div className="mt-2 border-t border-slate-800 pt-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-cyan-300">
+                    Alvo ({flightSimTelemetry ? `${Math.round(flightSimTelemetry.nearestPlanetDistKm).toLocaleString('pt-BR')} km` : `${flightNearest.dist.toFixed(1)} ua`})
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-slate-400">
+                    {flightSimTelemetry?.orbitalStatus ?? 'Aproximação'}
+                  </span>
+                </div>
+                <h3 className="font-display mt-0.5 text-base font-bold text-slate-50">
+                  {flightNearest.planet.name}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {getBiomeLabel(flightNearest.planet.biome)} · {flightNearest.planet.temperatureC}°C ·{' '}
+                  {flightSimTelemetry?.inAtmosphere ? `${flightSimTelemetry.externalPressureBar.toFixed(2)} bar` : 'Vácuo'}
+                </p>
+              </div>
+            )}
+
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {flightSimTelemetry?.destroyed ? (
+                <button
+                  type="button"
+                  onClick={handleRepairShip}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-rose-400"
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  Reconstruir Nave
+                </button>
+              ) : (
+                flightNearest.planet && (
+                  <button
+                    type="button"
+                    onClick={() => handleLandFromFlight(flightNearest.planet!)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+                  >
+                    <PlaneLanding className="h-4 w-4" />
+                    Aproximar &amp; Pousar
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setDiagnosticsOpen((v) => !v)}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+                  diagnosticsOpen
+                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <Activity className="h-3.5 w-3.5 text-sky-300" />
+                Diagnóstico
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAtbEncounter('space')}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-500/45 bg-rose-500/15 px-2.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                ATB
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Console Completo de Diagnóstico da Nave (Módulo 10) */}
+        {show3DViewport && viewportSubMode === 'flight' && diagnosticsOpen && (
+          <div className="absolute inset-x-3 bottom-24 z-30 mx-auto max-h-[68vh] max-w-4xl overflow-y-auto sm:inset-x-6 sm:bottom-28">
+            <SpacecraftDiagnosticsPanel
+              spacecraft={spacecraft}
+              sim={flightSimTelemetry}
+              propulsionMode={propulsionMode}
+              onChangePropulsionMode={setPropulsionMode}
+              onSelectShipClass={handleSelectShipClass}
+              onRepairShip={handleRepairShip}
+              onRefuelShip={handleRefuelShip}
+              onClose={() => setDiagnosticsOpen(false)}
+              compact
+            />
           </div>
         )}
 
@@ -2206,7 +2839,9 @@ export default function App() {
               <div className="text-cyan-300">
                 Coord. Quântica: {formatPlanetQuantumCoord(galaxySelection, activeUniverseIndex)}
               </div>
-              <div>Seed 64-bit: 0x{galaxySelection.seed64 ?? '0000000000000000'}</div>
+              <div>
+                {galaxySelection.naifId ? `${galaxySelection.naifId} · ` : ''}Seed 64-bit: 0x{galaxySelection.seed64 ?? '0000000000000000'}
+              </div>
               <div>
                 Glifos: {galaxySelection.glyphAddress} · {galaxySelection.bodiesInSystem ?? 1} corpos
               </div>
@@ -2215,6 +2850,18 @@ export default function App() {
                 {galaxySelection.distanceAu?.toFixed(2) ?? '1.00'} UA ·{' '}
                 {galaxySelection.orbitalPeriodDays ? `${Math.round(galaxySelection.orbitalPeriodDays)}d` : '—'}
               </div>
+              {galaxySelection.keplerian && (
+                <div className="text-emerald-300">
+                  Kepler: e={galaxySelection.keplerian.eccentricity.toFixed(3)} · i={galaxySelection.keplerian.inclinationDeg.toFixed(1)}° ·{' '}
+                  {galaxySelection.perihelionAu ?? '—'}–{galaxySelection.aphelionAu ?? '—'} UA ·{' '}
+                  {galaxySelection.meanOrbitalVelocityKms ?? '—'} km/s
+                </div>
+              )}
+              {galaxySelectionSystem?.habitableZoneAu && (
+                <div className="text-sky-300">
+                  Zona Habitável (Kopparapu): {galaxySelectionSystem.habitableZoneAu.inner}–{galaxySelectionSystem.habitableZoneAu.outer} UA
+                </div>
+              )}
               {galaxySelectionPlan && (
                 <div className="text-cyan-300">
                   Δv Req.: {galaxySelectionPlan.requiredDeltaVMs} m/s · Comb. ~{galaxySelectionPlan.fuelCostPct}% · Janela{' '}
@@ -2281,13 +2928,21 @@ export default function App() {
               <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300 uppercase">
                 {galaxyAstroSelection.kind === 'black-hole'
                   ? 'Buraco Negro'
-                  : galaxyAstroSelection.kind === 'quasar'
-                    ? 'Quasar'
-                    : galaxyAstroSelection.kind === 'pulsar'
-                      ? 'Pulsar'
-                      : galaxyAstroSelection.kind === 'nebula'
-                        ? 'Nebulosa'
-                        : 'Cinturão'}
+                  : galaxyAstroSelection.kind === 'white-hole'
+                    ? 'Buraco Branco'
+                    : galaxyAstroSelection.kind === 'quasar'
+                      ? 'Quasar'
+                      : galaxyAstroSelection.kind === 'constellation'
+                        ? 'Constelação'
+                        : galaxyAstroSelection.kind === 'comet'
+                          ? 'Cometa'
+                          : galaxyAstroSelection.kind === 'meteor'
+                            ? 'Meteoro'
+                            : galaxyAstroSelection.kind === 'pulsar'
+                              ? 'Pulsar'
+                              : galaxyAstroSelection.kind === 'nebula'
+                                ? 'Nebulosa'
+                                : 'Cinturão'}
               </span>
               <span className="font-mono-tabular text-[11px] text-cyan-300">
                 G{galaxyAstroSelection.galaxyIndex + 1}
@@ -2396,6 +3051,77 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDeepCatalogSelection(null)}
+                className="rounded-lg border border-slate-700 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Painel de Sonda Espacial Ativa NASA (Eyes on the Solar System) */}
+        {show3DViewport && viewportSubMode === 'galaxy' && nasaProbeSelection && (
+          <div className="absolute top-20 right-3 z-20 w-[min(320px,calc(100vw-24px))] rounded-xl border border-emerald-500/45 bg-[#0a0f1d]/95 p-4 shadow-xl sm:right-4 sm:w-84 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 uppercase">
+                {nasaProbeSelection.missionClass}
+              </span>
+              <span className="font-mono-tabular text-[11px] text-amber-300">
+                NAIF {nasaProbeSelection.naifId}
+              </span>
+            </div>
+            <h3 className="font-display mt-1.5 text-lg font-bold text-slate-50">
+              {nasaProbeSelection.name}
+            </h3>
+            <p className="mt-0.5 text-xs text-emerald-300">
+              Alvo: {nasaProbeSelection.targetBodyName} · {nasaProbeSelection.status}
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+              {nasaProbeSelection.summary}
+            </p>
+            <div className="font-mono-tabular mt-2.5 space-y-1 border-t border-slate-800 pt-2.5 text-[11px] text-slate-300">
+              <div>Distância Heliocêntrica: {nasaProbeSelection.distanceAu.toFixed(2)} UA</div>
+              <div>Velocidade Orbital: {nasaProbeSelection.speedKms.toFixed(1)} km/s</div>
+              <div className="text-sky-300">Antena DSN: {nasaProbeSelection.dsnStation}</div>
+              <div>
+                Kepler: a={nasaProbeSelection.keplerian.semiMajorAxisAu} UA · e={nasaProbeSelection.keplerian.eccentricity} · i={nasaProbeSelection.keplerian.inclinationDeg}°
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const solarSys = universe.systems.find((s) => s.id === nasaProbeSelection.targetSystemId) ?? activeSystem;
+                  selectAndTrackTarget({
+                    kind: 'probe',
+                    id: nasaProbeSelection.id,
+                    probe: nasaProbeSelection,
+                    system: solarSys,
+                  });
+                  setGalaxyZoomCommand((prev) => ({ dir: 'approach', nonce: (prev?.nonce ?? 0) + 1 }));
+                }}
+                className="flex-1 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-300 whitespace-nowrap"
+              >
+                Aproximar da Sonda
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const solarSys = universe.systems.find((s) => s.id === 'sys-nasa-solar');
+                  if (solarSys?.planets[0]) {
+                    setNasaProbeSelection(null);
+                    setGalaxySelection(solarSys.planets[0]);
+                    setGalaxyFocusSystemId(solarSys.id);
+                    setGalaxyFocusTrigger((n) => n + 1);
+                  }
+                }}
+                className="rounded-lg border border-sky-500/50 bg-sky-500/15 px-2.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 whitespace-nowrap"
+              >
+                Sistema Solar
+              </button>
+              <button
+                type="button"
+                onClick={() => setNasaProbeSelection(null)}
                 className="rounded-lg border border-slate-700 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
               >
                 Fechar
@@ -2926,6 +3652,7 @@ export default function App() {
                   setGalaxySelection(null);
                   setGalaxyAstroSelection(null);
                   setDeepCatalogSelection(null);
+                  setNasaProbeSelection(null);
                   setTrackedTarget(null);
                 }}
                 className={`rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
@@ -3004,6 +3731,15 @@ export default function App() {
                       <span>Minerar</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAtbEncounter('planet')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/25 whitespace-nowrap shrink-0 sm:text-xs"
+                    >
+                      <Swords className="h-3.5 w-3.5" />
+                      <span>ATB</span>
+                    </button>
+
                     {telemetry.unlockedForms.length > 1 && (
                       <button
                         type="button"
@@ -3050,6 +3786,7 @@ export default function App() {
                         setGalaxySelection(null);
                         setGalaxyAstroSelection(null);
                         setDeepCatalogSelection(null);
+                        setNasaProbeSelection(null);
                         setGalaxyFocusSystemId(activeSystem.id);
                         setGalaxyFocusTrigger((n) => n + 1);
                         setTrackedTarget({
@@ -3071,6 +3808,15 @@ export default function App() {
                 >
                   <MapIcon className="h-3.5 w-3.5" />
                   <span>{viewportSubMode === 'galaxy' ? 'Superfície' : 'Mapa'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('planet')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0 sm:text-xs"
+                >
+                  <Globe2 className="h-3.5 w-3.5 text-sky-300" />
+                  <span>Ciência</span>
                 </button>
 
                 <button
@@ -3108,6 +3854,22 @@ export default function App() {
         )}
 
         {/* Views Secundárias */}
+        {activeTab === 'planet' && (
+          <PlanetControlPanel
+            system={activeSystem}
+            planet={activePlanet}
+            onSelectPlanet={(p) => {
+              handleTravelToPlanet(p, false);
+            }}
+            onTravelToPlanet={(p) => {
+              handleTravelToPlanet(p, false);
+              setViewportSubMode('planet');
+              setActiveTab('explore');
+            }}
+            onCloseTo3D={() => setActiveTab('explore')}
+          />
+        )}
+
         {activeTab === 'fleet' && (
           <FleetPortalPanel
             catalog={universe}
@@ -3120,8 +3882,13 @@ export default function App() {
             autonomous={autonomous}
             spacecraft={spacecraft}
             telemetry={telemetry}
+            fleetExpeditions={fleetExpeditions}
+            onDispatchFleet={handleDispatchFleet}
+            onClaimFleetExpedition={handleClaimFleetExpedition}
             onTakeoffToFlight={handleTakeoffSpacecraft}
             onRefuelShip={handleRefuelShip}
+            onRepairShip={handleRepairShip}
+            onSelectShipClass={handleSelectShipClass}
             onUnlockTech={handleUnlockTech}
             onTravelToPlanet={handleTravelToPlanet}
             onQuantumJump={handleQuantumJump}
@@ -3149,6 +3916,9 @@ export default function App() {
             telemetry={telemetry}
             discoveries={discoveries}
             milestones={milestones}
+            activePlanetName={activePlanet.name}
+            ecology={activeEcology}
+            combatStats={combatStats}
             onEquipForm={(formId) => {
               setTelemetry((prev) => ({ ...prev, activeFormId: formId }));
               pushNotice(`Forma equipada: ${getOrganicFormDef(formId).name}`, 'success');
@@ -3163,6 +3933,10 @@ export default function App() {
             planet={activePlanet}
             society={activeSociety}
             mcr={mcr}
+            playerCredits={telemetry.credits}
+            playerInventory={telemetry.inventory}
+            onChangeGovernanceLaw={handleChangeGovernanceLaw}
+            onMarketTrade={handleMarketTrade}
             onAdvanceTicks={handleAdvanceTicks}
             onSimulateDistantGalaxy={handleSimulateDistantGalaxy}
             onProposeExpansion={handleProposeSocietyExpansion}
@@ -3189,6 +3963,7 @@ export default function App() {
             fps={fpsStats.fps}
             frameTimeMs={fpsStats.ms}
             lastSavedAt={lastSavedAt}
+            mcr={mcr}
             onChangeCngMode={(m) => {
               setCngMode(m);
               pushNotice(`Perfil CNG alterado para: ${m}`, 'info');
@@ -3197,8 +3972,19 @@ export default function App() {
               persistCurrentState();
               pushNotice('Save completo gravado localmente com sucesso.', 'success');
             }}
+            onExportSaveJson={handleExportSaveJson}
+            onImportSaveJson={handleImportSaveJson}
             onResetSave={handleResetSave}
             onCloseTo3D={() => setActiveTab('explore')}
+          />
+        )}
+
+        {activeCombat && (
+          <AtbCombatModal
+            combat={activeCombat}
+            activeFormId={telemetry.activeFormId}
+            onUpdateCombat={setActiveCombat}
+            onFinishCombat={handleFinishAtbCombat}
           />
         )}
       </main>

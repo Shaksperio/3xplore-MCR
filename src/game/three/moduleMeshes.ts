@@ -322,6 +322,39 @@ const BUILDERS: Record<ConstructionAssetId, () => THREE.Group> = {
   module_landing_pad: buildLandingPad,
 };
 
+export interface ModuleColliderSpec {
+  shape: 'box' | 'cylinder';
+  layer: 'terrain' | 'solidObject';
+  halfW?: number;
+  halfD?: number;
+  radius?: number;
+  minYOffset: number;
+  maxYOffset: number;
+  walkableTop: boolean;
+}
+
+const MODULE_COLLIDER_SPECS: Record<ConstructionAssetId, ModuleColliderSpec> = {
+  module_shelter_basic: { shape: 'box', layer: 'solidObject', halfW: 1.3, halfD: 1.2, minYOffset: -0.2, maxYOffset: 2.3, walkableTop: true },
+  module_warehouse: { shape: 'box', layer: 'solidObject', halfW: 1.7, halfD: 1.5, minYOffset: -0.2, maxYOffset: 2.15, walkableTop: true },
+  module_workshop: { shape: 'box', layer: 'solidObject', halfW: 1.5, halfD: 1.3, minYOffset: -0.2, maxYOffset: 1.75, walkableTop: true },
+  module_farm_plot: { shape: 'box', layer: 'terrain', halfW: 1.5, halfD: 1.5, minYOffset: -0.2, maxYOffset: 0.16, walkableTop: true },
+  module_watchtower: { shape: 'box', layer: 'solidObject', halfW: 0.85, halfD: 0.85, minYOffset: -0.2, maxYOffset: 4.3, walkableTop: true },
+  module_market_stall: { shape: 'box', layer: 'solidObject', halfW: 1.05, halfD: 0.85, minYOffset: -0.2, maxYOffset: 1.65, walkableTop: true },
+  module_bridge_segment: { shape: 'box', layer: 'terrain', halfW: 2.0, halfD: 0.8, minYOffset: -0.3, maxYOffset: 0.46, walkableTop: true },
+  module_road_segment: { shape: 'box', layer: 'terrain', halfW: 2.0, halfD: 1.0, minYOffset: -0.3, maxYOffset: 0.14, walkableTop: true },
+  module_portal_gate: { shape: 'box', layer: 'solidObject', halfW: 2.05, halfD: 1.15, minYOffset: -0.2, maxYOffset: 3.9, walkableTop: false },
+  module_solar_array: { shape: 'box', layer: 'solidObject', halfW: 1.2, halfD: 0.75, minYOffset: -0.2, maxYOffset: 1.65, walkableTop: false },
+  module_bio_dome: { shape: 'cylinder', layer: 'solidObject', radius: 2.2, minYOffset: -0.2, maxYOffset: 2.45, walkableTop: false },
+  module_scanner_beacon: { shape: 'cylinder', layer: 'solidObject', radius: 0.82, minYOffset: -0.2, maxYOffset: 4.1, walkableTop: false },
+  module_refiner_unit: { shape: 'cylinder', layer: 'solidObject', radius: 0.85, minYOffset: -0.2, maxYOffset: 1.45, walkableTop: true },
+  module_landing_pad: { shape: 'cylinder', layer: 'terrain', radius: 2.65, minYOffset: -0.4, maxYOffset: 0.34, walkableTop: true },
+};
+
+export function getModuleColliderSpecs(assetId: string): ModuleColliderSpec {
+  const id = (isApprovedAsset(assetId) ? assetId : 'module_shelter_basic') as ConstructionAssetId;
+  return MODULE_COLLIDER_SPECS[id];
+}
+
 export function createApprovedModuleMesh(assetId: string): THREE.Group {
   const id = (isApprovedAsset(assetId) ? assetId : 'module_shelter_basic') as ConstructionAssetId;
   const group = BUILDERS[id]();

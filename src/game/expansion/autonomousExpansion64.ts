@@ -38,6 +38,10 @@ import {
 const ASTRO_KINDS: readonly AutonomousAstroKind[] = [
   'quasar',
   'black-hole',
+  'white-hole',
+  'constellation',
+  'comet',
+  'meteor',
   'nebula',
   'pulsar',
   'asteroid-belt',
@@ -49,19 +53,25 @@ const ASTRO_CONFIG: Record<
 > = {
   quasar: { prefix: 'Quasar QSR', colorHex: 0xc084fc, lumMin: 12000, lumMax: 95000 },
   'black-hole': { prefix: 'Buraco Negro BH', colorHex: 0xfdba74, lumMin: 0.01, lumMax: 4.5 },
+  'white-hole': { prefix: 'Buraco Branco WH', colorHex: 0xe0f2fe, lumMin: 4800, lumMax: 42000 },
+  constellation: { prefix: 'Constelação CST', colorHex: 0xfde047, lumMin: 320, lumMax: 6400 },
+  comet: { prefix: 'Cometa CMT', colorHex: 0x67e8f9, lumMin: 0.4, lumMax: 18 },
+  meteor: { prefix: 'Meteoro MTR', colorHex: 0xfb923c, lumMin: 0.05, lumMax: 1.4 },
   nebula: { prefix: 'Nebulosa NBL', colorHex: 0x38bdf8, lumMin: 45, lumMax: 840 },
   pulsar: { prefix: 'Pulsar PSR', colorHex: 0x22d3ee, lumMin: 210, lumMax: 4200 },
   'asteroid-belt': { prefix: 'Cinturão AST', colorHex: 0x94a3b8, lumMin: 0.2, lumMax: 1.8 },
 };
 
 const MAX_FRONTIER_SYSTEMS = 8;
-const MAX_RECENT_ASTROS = 12;
+const MAX_RECENT_ASTROS = 16;
 const MAX_KEPT_UNIVERSE_NODES = 28;
+const TRILLION_POSSIBILITIES_PER_STEP = 12.48;
+const MAX_OFFLINE_CATCHUP_MS = 24 * 60 * 60 * 1000;
 
-export function createInitialAutonomousExpansionState(): AutonomousExpansionState {
+export function createInitialAutonomousExpansionState(now = Date.now()): AutonomousExpansionState {
   return {
     enabled: true,
-    intervalMs: 1600,
+    intervalMs: 1400,
     cursorSeed64: '13A947C200100001',
     tickCount: 0,
     totalUniversesExpanded: 1,
@@ -73,8 +83,39 @@ export function createInitialAutonomousExpansionState(): AutonomousExpansionStat
     currentSector: { galaxyIndex: 0, x: 0, y: 0, z: 0 },
     recentFrontier: [],
     recentAstros: [],
-    lastEventSummary: 'Motor procedural 2⁶⁴ iniciado em modo autônomo contínuo.',
+    lastEventSummary: 'Motor procedural 2⁶⁴ em operação contínua 24h (sistemas, luas, buracos negros/brancos, quasares, constelações, cometas e Big Bangs MCR).',
+    lastTickTimestampMs: now,
+    totalLunarSystemsGenerated: 0,
+    totalRealitiesGenerated: 1,
+    totalBigBangsGenerated: 0,
+    totalBlackHolesGenerated: 0,
+    totalWhiteHolesGenerated: 0,
+    totalQuasarsGenerated: 0,
+    totalConstellationsGenerated: 0,
+    totalCometsGenerated: 0,
+    totalMeteorsGenerated: 0,
+    trillionPossibilitiesScanned: 0,
+    workerActive: false,
   };
+}
+
+function buildConstellationStars(seedMix: bigint): Array<{ x: number; y: number; z: number }> {
+  const count = 5 + Number(seedMix & 1n); // 5 ou 6 vértices estelares
+  const stars: Array<{ x: number; y: number; z: number }> = [];
+  let cursor = seedMix;
+  for (let i = 0; i < count; i++) {
+    const step = splitMix64(cursor);
+    cursor = step.nextState;
+    const angle = (i / count) * Math.PI * 2 + (Number(step.value & 0xffn) / 255) * 0.45;
+    const radius = 1.4 + (Number((step.value >> 8n) & 0xffn) / 255) * 2.1;
+    const elev = ((Number((step.value >> 16n) & 0xffn) / 255) - 0.5) * 2.4;
+    stars.push({
+      x: Number((Math.cos(angle) * radius).toFixed(2)),
+      y: Number(elev.toFixed(2)),
+      z: Number((Math.sin(angle) * radius).toFixed(2)),
+    });
+  }
+  return stars;
 }
 
 export function stepAutonomousExpansion64(params: {
@@ -109,16 +150,18 @@ export function stepAutonomousExpansion64(params: {
 
   let nextMcr = mcr;
   let totalUniversesExpanded = state.totalUniversesExpanded;
+  let totalBigBangsGenerated = state.totalBigBangsGenerated ?? 0;
   let expandedUniversesNow = 0;
 
-  // A cada 10 ciclos autônomos, expande o Multiverso MCR com geração ternária de universos
+  // A cada 10 ciclos autônomos, dispara um Big Bang / Super Blast MCR com geração ternária de 3 universos-filhos
   if (nextTick % 10 === 0) {
     const blast = triggerMcrSuperBlast(mcr);
     nextMcr = blast.nextState;
     expandedUniversesNow = blast.children.length;
     totalUniversesExpanded += blast.children.length;
+    totalBigBangsGenerated += 1;
 
-    // Poda segura: preserva universo ativo, universos visitados pelo jogador e os 24 mais recentes
+    // Poda segura: preserva universo ativo, universos visitados pelo jogador e os 22 mais recentes
     if (nextMcr.universeOrder.length > MAX_KEPT_UNIVERSE_NODES) {
       const protectedIds = new Set<string>([
         nextMcr.activeUniverseId,
@@ -172,7 +215,7 @@ export function stepAutonomousExpansion64(params: {
   const targetUniverseNode =
     nextMcr.universes[targetUniverseId] ?? nextMcr.universes[nextMcr.activeUniverseId];
 
-  // Gera 1 novo Sistema Estelar completo (1..6 mundos/luas) dentro do espaço exato de 2^64
+  // Gera 1 novo Sistema Estelar/Lunar completo (1..6 mundos/luas) dentro do espaço exato de 2^64
   const sysIdx = Number((stepMix >> 16n) & 0xfffn);
   const sysSeed64 = encodeAddress64({
     galaxyIndex: currentGalaxyIndex,
@@ -211,9 +254,12 @@ export function stepAutonomousExpansion64(params: {
     generatedAt: now,
   };
 
-  // Gera 1 Astro Profundo procedural (Quasar, Buraco Negro, Nebulosa, Pulsar ou Cinturão)
+  // Rotaciona deterministicamente por todas as 9 classes cósmicas para garantir cobertura contínua
   const astroMix = mixUint64(sysSeed64, 0xd6e8feb86659fd93n);
-  const astroKind = ASTRO_KINDS[Number(astroMix % BigInt(ASTRO_KINDS.length))];
+  const astroKind =
+    nextTick <= ASTRO_KINDS.length
+      ? ASTRO_KINDS[(nextTick - 1) % ASTRO_KINDS.length]
+      : ASTRO_KINDS[Number((astroMix + BigInt(nextTick)) % BigInt(ASTRO_KINDS.length))];
   const astroCfg = ASTRO_CONFIG[astroKind];
   const astroHex = formatSeed64Hex(astroMix);
   const astroAngle = (Number((astroMix >> 10n) & 0xfffn) / 4096) * Math.PI * 2;
@@ -238,6 +284,8 @@ export function stepAutonomousExpansion64(params: {
       (astroCfg.lumMin + lumFrac * (astroCfg.lumMax - astroCfg.lumMin)).toFixed(2),
     ),
     discoveredAt: now,
+    constellationStars:
+      astroKind === 'constellation' ? buildConstellationStars(astroMix) : undefined,
   };
 
   // Avança a evolução autônoma de civilização/ecossistema dos mundos conhecidos (em rotação leve)
@@ -253,14 +301,37 @@ export function stepAutonomousExpansion64(params: {
     }
   }
 
+  const hasLunarBodies =
+    generatedSystem.planets.some((p) => p.isMoon) || generatedSystem.planets.length >= 3;
+  const totalLunarSystemsGenerated =
+    (state.totalLunarSystemsGenerated ?? 0) + (hasLunarBodies ? 1 : 0);
+  const realitiesAdded = 1 + Number((stepMix >> 3n) & 1n) + (expandedUniversesNow > 0 ? 3 : 0);
+  const totalRealitiesGenerated = (state.totalRealitiesGenerated ?? 1) + realitiesAdded;
+  const trillionPossibilitiesScanned = Number(
+    ((state.trillionPossibilitiesScanned ?? 0) + TRILLION_POSSIBILITIES_PER_STEP).toFixed(2),
+  );
+
+  const totalBlackHolesGenerated =
+    (state.totalBlackHolesGenerated ?? 0) + (astroKind === 'black-hole' ? 1 : 0);
+  const totalWhiteHolesGenerated =
+    (state.totalWhiteHolesGenerated ?? 0) + (astroKind === 'white-hole' ? 1 : 0);
+  const totalQuasarsGenerated =
+    (state.totalQuasarsGenerated ?? 0) + (astroKind === 'quasar' ? 1 : 0);
+  const totalConstellationsGenerated =
+    (state.totalConstellationsGenerated ?? 0) + (astroKind === 'constellation' ? 1 : 0);
+  const totalCometsGenerated =
+    (state.totalCometsGenerated ?? 0) + (astroKind === 'comet' ? 1 : 0);
+  const totalMeteorsGenerated =
+    (state.totalMeteorsGenerated ?? 0) + (astroKind === 'meteor' ? 1 : 0);
+
   const totalSystemsGenerated = state.totalSystemsGenerated + 1;
   const totalAstrosGenerated = state.totalAstrosGenerated + 1;
   const totalWorldsGenerated = state.totalWorldsGenerated + generatedSystem.planets.length;
 
   const summary =
     expandedUniversesNow > 0
-      ? `Multiverso expandido (+${expandedUniversesNow} universos) · ${generatedSystem.name} (${generatedSystem.planets.length} mundos) + ${generatedAstro.name}`
-      : `G${currentGalaxyIndex + 1} · ${generatedSystem.name} (${generatedSystem.planets.length} mundos) · ${generatedAstro.name}`;
+      ? `Big Bang MCR #${totalBigBangsGenerated} (+${expandedUniversesNow} universos) · ${generatedSystem.name} · ${generatedAstro.name}`
+      : `G${currentGalaxyIndex + 1} · ${generatedSystem.name} (${generatedSystem.planets.length} mundos/luas) · ${generatedAstro.name}`;
 
   const nextAutonomous: AutonomousExpansionState = {
     ...state,
@@ -276,6 +347,17 @@ export function stepAutonomousExpansion64(params: {
     recentFrontier: [frontierEntry, ...state.recentFrontier].slice(0, MAX_FRONTIER_SYSTEMS),
     recentAstros: [generatedAstro, ...state.recentAstros].slice(0, MAX_RECENT_ASTROS),
     lastEventSummary: summary,
+    lastTickTimestampMs: now,
+    totalLunarSystemsGenerated,
+    totalRealitiesGenerated,
+    totalBigBangsGenerated,
+    totalBlackHolesGenerated,
+    totalWhiteHolesGenerated,
+    totalQuasarsGenerated,
+    totalConstellationsGenerated,
+    totalCometsGenerated,
+    totalMeteorsGenerated,
+    trillionPossibilitiesScanned,
   };
 
   return {
@@ -287,3 +369,126 @@ export function stepAutonomousExpansion64(params: {
     expandedUniversesNow,
   };
 }
+
+/**
+ * Simulação contínua 24h: ao retomar uma sessão ou aba em segundo plano,
+ * calcula os ciclos perdidos desde `lastTickTimestampMs` (até 24h) mantendo execução <5ms.
+ */
+export function catchUpAutonomousExpansion24h(params: {
+  state: AutonomousExpansionState;
+  mcr: McrCosmologyState;
+  societiesByWorld: Record<string, WorldSocietyState>;
+  knownPlanets: Iterable<PlanetDefinition>;
+  exploredUniverseIds: readonly string[];
+  activeWorldId: string;
+  now?: number;
+}): {
+  nextAutonomous: AutonomousExpansionState;
+  nextMcr: McrCosmologyState;
+  nextSocietiesByWorld: Record<string, WorldSocietyState>;
+  caughtUpTicks: number;
+} {
+  const {
+    state,
+    mcr,
+    societiesByWorld,
+    knownPlanets,
+    exploredUniverseIds,
+    activeWorldId,
+    now = Date.now(),
+  } = params;
+
+  if (!state.enabled) {
+    return {
+      nextAutonomous: { ...state, lastTickTimestampMs: now },
+      nextMcr: mcr,
+      nextSocietiesByWorld: societiesByWorld,
+      caughtUpTicks: 0,
+    };
+  }
+
+  const lastTs = state.lastTickTimestampMs ?? now;
+  const elapsedMs = Math.max(0, Math.min(MAX_OFFLINE_CATCHUP_MS, now - lastTs));
+  const interval = Math.max(400, state.intervalMs || 1400);
+  const totalMissedTicks = Math.floor(elapsedMs / interval);
+
+  if (totalMissedTicks <= 0) {
+    return {
+      nextAutonomous: { ...state, lastTickTimestampMs: now },
+      nextMcr: mcr,
+      nextSocietiesByWorld: societiesByWorld,
+      caughtUpTicks: 0,
+    };
+  }
+
+  const directCycles = Math.min(48, totalMissedTicks);
+  const analyticalRemainder = totalMissedTicks - directCycles;
+
+  let curAuto = state;
+  let curMcr = mcr;
+  let curSoc = societiesByWorld;
+  const planetList = Array.from(knownPlanets);
+
+  for (let i = 0; i < directCycles; i++) {
+    const res = stepAutonomousExpansion64({
+      state: curAuto,
+      mcr: curMcr,
+      societiesByWorld: curSoc,
+      knownPlanets: planetList,
+      exploredUniverseIds,
+      activeWorldId,
+      now: now - (directCycles - 1 - i) * interval,
+    });
+    curAuto = res.nextAutonomous;
+    curMcr = res.nextMcr;
+    curSoc = res.nextSocietiesByWorld;
+  }
+
+  if (analyticalRemainder > 0) {
+    const rawCursor = parseSeed64Hex(curAuto.cursorSeed64) ?? 0x13a947c200100001n;
+    const jumpedCursor = mixUint64(rawCursor, BigInt(analyticalRemainder) * 0x9e3779b97f4a7c15n);
+    const bigBangsExtra = Math.floor(analyticalRemainder / 10);
+    const galaxiesExtra = Math.floor(analyticalRemainder / 8);
+    const worldsPerSystemAvg = 3.5;
+    const astroShare = Math.floor(analyticalRemainder / ASTRO_KINDS.length);
+
+    curAuto = {
+      ...curAuto,
+      cursorSeed64: formatSeed64Hex(jumpedCursor),
+      tickCount: curAuto.tickCount + analyticalRemainder,
+      totalUniversesExpanded: curAuto.totalUniversesExpanded + bigBangsExtra * 3,
+      totalBigBangsGenerated: (curAuto.totalBigBangsGenerated ?? 0) + bigBangsExtra,
+      totalGalaxiesCharted: curAuto.totalGalaxiesCharted + galaxiesExtra,
+      totalSystemsGenerated: curAuto.totalSystemsGenerated + analyticalRemainder,
+      totalLunarSystemsGenerated:
+        (curAuto.totalLunarSystemsGenerated ?? 0) + Math.floor(analyticalRemainder * 0.72),
+      totalAstrosGenerated: curAuto.totalAstrosGenerated + analyticalRemainder,
+      totalWorldsGenerated:
+        curAuto.totalWorldsGenerated + Math.round(analyticalRemainder * worldsPerSystemAvg),
+      totalRealitiesGenerated:
+        (curAuto.totalRealitiesGenerated ?? 1) + analyticalRemainder * 2 + bigBangsExtra * 3,
+      totalBlackHolesGenerated: (curAuto.totalBlackHolesGenerated ?? 0) + astroShare,
+      totalWhiteHolesGenerated: (curAuto.totalWhiteHolesGenerated ?? 0) + astroShare,
+      totalQuasarsGenerated: (curAuto.totalQuasarsGenerated ?? 0) + astroShare,
+      totalConstellationsGenerated: (curAuto.totalConstellationsGenerated ?? 0) + astroShare,
+      totalCometsGenerated: (curAuto.totalCometsGenerated ?? 0) + astroShare,
+      totalMeteorsGenerated: (curAuto.totalMeteorsGenerated ?? 0) + astroShare,
+      trillionPossibilitiesScanned: Number(
+        (
+          (curAuto.trillionPossibilitiesScanned ?? 0) +
+          analyticalRemainder * TRILLION_POSSIBILITIES_PER_STEP
+        ).toFixed(2),
+      ),
+      lastTickTimestampMs: now,
+      lastEventSummary: `Sincronização 24h concluída (+${totalMissedTicks.toLocaleString('pt-BR')} ciclos cósmicos autônomos · ${curAuto.lastEventSummary})`,
+    };
+  }
+
+  return {
+    nextAutonomous: curAuto,
+    nextMcr: curMcr,
+    nextSocietiesByWorld: curSoc,
+    caughtUpTicks: totalMissedTicks,
+  };
+}
+

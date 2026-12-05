@@ -16,6 +16,10 @@ import {
   formatCompactCosmicCode,
 } from '../cosmology/cosmologyIdentity';
 import type { UniverseGenealogyNode } from '../cosmology/mcrEngine';
+import {
+  computeHabitableZoneAu,
+  computeOrbitSummaryMetrics,
+} from '../space/keplerianPhysics';
 import type {
   BiomeArchetype,
   ConflictLevel,
@@ -31,6 +35,13 @@ import type {
   StarSystemDefinition,
   WeatherState,
 } from './contracts';
+import { assembleCoherentPlanetFromConditions } from '../planet/planetAssembler';
+import {
+  generateStarProfile,
+  generateUniqueSystemOrbitalLayout,
+} from '../universe/starGenerator';
+
+export { assembleCoherentPlanetFromConditions };
 
 export const UINT64_MASK = (1n << 64n) - 1n;
 export const NMS_PLANET_CAPACITY = 1n << 64n; // 18_446_744_073_709_551_616n
@@ -127,11 +138,17 @@ const BIOME_PALETTES_64: Record<BiomeArchetype, PlanetPalette> = {
   },
 };
 
-const STAR_CLASSES: ReadonlyArray<{ spectral: StarSpectralClass; color: number }> = [
-  { spectral: 'G2 Yellow', color: 0xfde047 },
-  { spectral: 'K5 Amber', color: 0xf97316 },
-  { spectral: 'E8 Emerald', color: 0x34d399 },
-  { spectral: 'O1 Blue', color: 0x38bdf8 },
+const STAR_CLASSES: ReadonlyArray<{
+  spectral: StarSpectralClass;
+  color: number;
+  tempK: number;
+  lum: number;
+  mass: number;
+}> = [
+  { spectral: 'G2 Yellow', color: 0xfde047, tempK: 5778, lum: 1.0, mass: 1.0 },
+  { spectral: 'K5 Amber', color: 0xf97316, tempK: 4400, lum: 0.45, mass: 0.72 },
+  { spectral: 'E8 Emerald', color: 0x34d399, tempK: 6850, lum: 1.65, mass: 1.32 },
+  { spectral: 'O1 Blue', color: 0x38bdf8, tempK: 14500, lum: 4.2, mass: 1.95 },
 ];
 
 const ECONOMIES: readonly EconomyType[] = ['Mercantil', 'Extração', 'Científica', 'Manufatura'];
@@ -491,7 +508,10 @@ export function generateProceduralSystem64(params: {
   // Regra No Man's Sky: 1 a 6 corpos celestes por sistema estelar (entre planetas e luas)
   const bodiesCount = 1 + Number(sysHash % 6n);
 
-  const starSpec = STAR_CLASSES[Number((sysHash >> 4n) % BigInt(STAR_CLASSES.length))];
+  // Módulo 1 & 2: Estrela e arquitetura orbital & lunar única para este sistema (não copia outro sistema)
+  const starProfile = generateStarProfile(sysSeed64);
+  const orbitalSlots = generateUniqueSystemOrbitalLayout(sysSeed64, starProfile, bodiesCount);
+
   const economyType = ECONOMIES[Number((sysHash >> 8n) % BigInt(ECONOMIES.length))];
   const economyTier = ECONOMY_TIERS[Number((sysHash >> 12n) % BigInt(ECONOMY_TIERS.length))];
   const conflictLevel = CONFLICTS[Number((sysHash >> 16n) % BigInt(CONFLICTS.length))];
@@ -523,23 +543,8 @@ export function generateProceduralSystem64(params: {
     const bodySeed64 = sysSeed64 | BigInt(bodyIdx & 0xf);
     const bodyHash = mixUint64(bodySeed64, BigInt(bodyIdx + 1) * 0x9e3779b97f4a7c15n);
     const bodyDecoded = decodeAddress64(bodySeed64);
-
-    // O primeiro corpo é sempre planeta; os seguintes têm chance de serem luas do planeta anterior
-    const isMoon = bodyIdx > 0 && Number((bodyHash >> 6n) % 4n) === 0;
-    const biome = BIOME_LIST[Number((bodyHash >> 10n) % BigInt(BIOME_LIST.length))];
-    const basePalette = BIOME_PALETTES_64[biome];
-
-    const palette: PlanetPalette = {
-      skyTop: shiftColorHex(basePalette.skyTop, bodyHash >> 14n),
-      skyHorizon: shiftColorHex(basePalette.skyHorizon, bodyHash >> 20n),
-      fogColor: shiftColorHex(basePalette.fogColor, bodyHash >> 26n),
-      ground: shiftColorHex(basePalette.ground, bodyHash >> 32n),
-      groundAccent: shiftColorHex(basePalette.groundAccent, bodyHash >> 38n),
-      water: basePalette.water,
-      floraPrimary: shiftColorHex(basePalette.floraPrimary, bodyHash >> 44n),
-      crystalEmissive: basePalette.crystalEmissive,
-      sunColor: starSpec.color,
-    };
+    const slot = orbitalSlots[bodyIdx];
+    const isMoon = slot.isMoon;
 
     const bodyCode = bodyDecoded.seed64Hex;
     const pIdentity = createCosmicIdentity('planet', `p-${bodyCode.toLowerCase()}`, starIdentity);
@@ -553,63 +558,24 @@ export function generateProceduralSystem64(params: {
       : `${sysName.split('-')[0]} ${ROMAN_NUMERALS[bodyIdx] ?? bodyIdx + 1}`;
     if (!isMoon) lastMainPlanetName = bodyName;
 
-    const baseTemp =
-      biome === 'glacial-biodome'
-        ? -45
-        : biome === 'obsidian-forge'
-          ? 64
-          : biome === 'toxic-mire'
-            ? 32
-            : 20;
-    const temperatureC = baseTemp + (Number((bodyHash >> 18n) & 0x1fn) - 15) + uDepth * 2;
-    const sentinel = SENTINELS[Number((bodyHash >> 28n) % BigInt(SENTINELS.length))];
-    const era = ERAS[Number((bodyHash >> 34n) % BigInt(ERAS.length))];
-
-    const resA = RESOURCES[Number((bodyHash >> 40n) % BigInt(RESOURCES.length))];
-    const resB = RESOURCES[Number(((bodyHash >> 44n) + 1n) % BigInt(RESOURCES.length))];
-    const resC = RESOURCES[Number(((bodyHash >> 48n) + 3n) % BigInt(RESOURCES.length))];
-
-    const seed32 = Number(bodyHash & 0xffffffffn) >>> 0;
     const worldId =
       uDepth === 0
         ? `proc64-${bodyCode.toLowerCase()}`
         : `u${uDepth + 1}-proc64-${bodyCode.toLowerCase()}`;
 
-    const distanceAu = Number((0.18 + bodyIdx * 0.65 + (Number((bodyHash >> 12n) & 0xffn) / 255) * 1.4).toFixed(2));
-    const orbitalPeriodDays = Math.round(Math.pow(distanceAu, 1.5) * 365.25);
-    const orbitalInclinationDeg = Number((((Number((bodyHash >> 16n) & 0x3fn) / 63) - 0.5) * 14).toFixed(2));
-    const gravityG = Number(
-      (isMoon
-        ? 0.14 + (Number((bodyHash >> 20n) & 0x1fn) / 31) * 0.28
-        : 0.52 + (Number((bodyHash >> 20n) & 0x3fn) / 63) * 1.15
-      ).toFixed(2),
-    );
-    const escapeVelocityKms = Number((Math.sqrt(gravityG) * (isMoon ? 3.8 : 11.1)).toFixed(2));
-    const habitabilityScore = Math.max(
-      12,
-      Math.min(
-        96,
-        Math.round(
-          92 - Math.abs(temperatureC - 18) * 0.65 - (biome === 'toxic-mire' ? 24 : 0) - (isMoon ? 18 : 0),
-        ),
-      ),
-    );
-    const worldClass = isMoon
-      ? 'Lua Oceânica'
-      : biome === 'obsidian-forge'
-        ? 'Deserto Vulcânico'
-        : biome === 'glacial-biodome'
-          ? 'Criogênico'
-          : habitabilityScore >= 72
-            ? 'Exoplaneta Habitável'
-            : 'Rochoso';
-
-    planets.push({
+    const coherent = assembleCoherentPlanetFromConditions({
       id: worldId,
+      name: bodyName,
+      subtitle: `${isMoon ? 'Lua' : 'Planeta'} Procedural 2⁶⁴ (${bodyIdx + 1}/${bodiesCount} corpos)`,
       systemId: sysIdentity.id,
       galaxyId: galaxyIdentity.id,
       universeId: uIdentity.id,
-      universeLayer: 'procedural-64',
+      bodyHash,
+      star: starProfile,
+      slot,
+      economyType,
+      seed64Hex: bodyCode,
+      glyphAddress: bodyDecoded.glyphAddress,
       cosmicIdentity: nodeIdentity,
       compactCode: formatCompactCosmicCode({
         universeIndex: uDepth + 1,
@@ -618,53 +584,26 @@ export function generateProceduralSystem64(params: {
         planetIndex: bodyIdx + 1,
         ...(isMoon ? { moonIndex: 1 } : {}),
       }),
+    });
+
+    const sentinel = SENTINELS[Number((bodyHash >> 28n) % BigInt(SENTINELS.length))];
+
+    planets.push({
+      ...coherent,
+      cosmicIdentity: nodeIdentity,
       seed128: desc128.seed,
-      seed64: bodyCode,
       bodiesInSystem: bodiesCount,
-      name: bodyName,
-      subtitle: `${isMoon ? 'Lua' : 'Planeta'} Procedural 2⁶⁴ (${bodyIdx + 1}/${bodiesCount} corpos)`,
-      description: `Corpo celeste calculado em tempo real da seed 0x${bodyCode} (${distanceAu} UA · ${gravityG}g · ${bodiesCount} ${bodiesCount === 1 ? 'corpo' : 'corpos'}).`,
-      glyphAddress: bodyDecoded.glyphAddress,
-      biome,
-      worldClass,
-      availability: 'playable',
-      spawn: { x: 0, z: 10 },
-      shipLandingPad: { x: 8.5, z: 4.5 },
-      portalPosition: { x: -16, z: -13 },
-      seed: seed32,
-      weather: pickWeatherForBiome(biome, bodyHash >> 8n),
-      temperatureC,
-      radiationLevel: Number(((Number((bodyHash >> 22n) & 0x1fn) / 10) + 0.2).toFixed(1)),
-      toxicityLevel: Number(((Number((bodyHash >> 27n) & 0x1fn) / 10) + 0.1).toFixed(1)),
+      naifId: `NAIF64-${bodyCode.slice(-8)}`,
+      description: `${coherent.worldClass} calculado por simulação estelar/orbital (0x${bodyCode} · ${slot.distanceAu} UA · ${coherent.temperatureC}°C · ${coherent.atmosphere?.pressureBar.toFixed(2)} bar · ${coherent.gravityG}g).`,
       sentinelActivity: sentinel,
-      civilizationEra: era,
-      resources: { primary: resA, secondary: resB, exotic: resC },
-      palette,
       orbitRadius: 2.3 + bodyIdx * 1.4,
       orbitSpeed: (0.34 / (1 + bodyIdx * 0.4)) * branchBias,
-      planetRadius: isMoon ? 0.28 : 0.38 + (seed32 % 3) * 0.08,
-      distanceAu,
-      orbitalPeriodDays,
-      orbitalInclinationDeg,
-      gravityG,
-      escapeVelocityKms,
-      habitabilityScore,
-      isMoon,
       parentPlanetName: isMoon ? lastMainPlanetName : undefined,
       isProcedural64: true,
     });
   }
 
-  const stellarLuminosityLsun = Number(
-    (starSpec.spectral === 'O1 Blue'
-      ? 4.2
-      : starSpec.spectral === 'E8 Emerald'
-        ? 1.65
-        : starSpec.spectral === 'G2 Yellow'
-          ? 1.0
-          : 0.45
-    ).toFixed(2),
-  );
+  const stellarLuminosityLsun = starProfile.luminositySolar;
 
   return {
     id: sysIdentity.id,
@@ -672,9 +611,11 @@ export function generateProceduralSystem64(params: {
     universeLayer: 'procedural-64',
     cosmicIdentity: sysIdentity,
     seed64: decoded.systemSeed64Hex,
+    naifId: `NAIF64-${decoded.systemSeed64Hex.slice(-8)}`,
     name: `Sistema ${sysName}`,
-    spectralClass: starSpec.spectral,
-    starColor: starSpec.color,
+    spectralClass: starProfile.spectralClass,
+    spectralTempK: starProfile.effectiveTempK,
+    starColor: starProfile.starColorHex,
     coordinates,
     economyType,
     economyTier,
@@ -683,8 +624,11 @@ export function generateProceduralSystem64(params: {
     planets,
     warpDistanceLy,
     stellarLuminosityLsun,
+    habitableZoneAu: computeHabitableZoneAu(stellarLuminosityLsun),
     distanceFromEarthLy: warpDistanceLy,
     isProcedural64: true,
+    starProfile,
+    lunarSystemSignature: `${starProfile.orbitArchitectureLabel} · ${starProfile.lunarArchitectureLabel}`,
   };
 }
 

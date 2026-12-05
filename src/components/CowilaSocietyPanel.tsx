@@ -16,6 +16,7 @@ import {
 } from '../game/cosmology/mcrEngine';
 import type {
   ConstructionModule,
+  GovernanceLaw,
   PlanetDefinition,
   ResourceId,
   WorldContentPackage,
@@ -23,7 +24,10 @@ import type {
 import {
   buildWorldContentPackage,
   computeCivilizationEra,
+  computePlanetMarketPrices,
+  generateCowilaCrewReport,
   getProfessionLabel,
+  type PlanetMarketQuote,
   type WorldSocietyState,
 } from '../game/expansion/cowilaCosmicPlanner';
 import {
@@ -36,6 +40,10 @@ interface CowilaSocietyPanelProps {
   planet: PlanetDefinition;
   society: WorldSocietyState;
   mcr: McrCosmologyState;
+  playerCredits?: number;
+  playerInventory?: Record<ResourceId, number>;
+  onChangeGovernanceLaw?: (law: GovernanceLaw) => void;
+  onMarketTrade?: (action: 'buy' | 'sell', quote: PlanetMarketQuote, amount: number) => void;
   onAdvanceTicks: (ticks: number) => void;
   onSimulateDistantGalaxy: () => void;
   onProposeExpansion: (
@@ -64,6 +72,10 @@ export function CowilaSocietyPanel({
   planet,
   society,
   mcr,
+  playerCredits = 0,
+  playerInventory,
+  onChangeGovernanceLaw,
+  onMarketTrade,
   onAdvanceTicks,
   onSimulateDistantGalaxy,
   onProposeExpansion,
@@ -85,6 +97,9 @@ export function CowilaSocietyPanel({
 
   const era = computeCivilizationEra(society.placements.length);
   const netPower = society.powerGenerated - society.powerConsumed;
+  const activeLaw: GovernanceLaw = society.governanceLaw ?? 'cientifica';
+  const crewReport = useMemo(() => generateCowilaCrewReport(society, planet), [planet, society]);
+  const marketQuotes = useMemo(() => computePlanetMarketPrices(planet, era), [era, planet]);
 
   const contentPackage: WorldContentPackage = useMemo(
     () => buildWorldContentPackage(planet, society),
@@ -323,6 +338,92 @@ export function CowilaSocietyPanel({
             </p>
           </div>
         </div>
+
+        {/* Relatório da Tripulação, Leis de Governança & Mercado Dinâmico (Fase 7) */}
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-4 rounded-xl border border-slate-800 bg-[#0d1424] p-5 lg:col-span-5">
+            <h2 className="font-display text-base font-semibold text-slate-100">
+              Diretriz de Governança &amp; Relatório Cowila
+            </h2>
+            <p className="rounded-lg border border-sky-500/30 bg-sky-950/20 px-3 py-2.5 text-xs text-sky-200">
+              {crewReport}
+            </p>
+            {onChangeGovernanceLaw && (
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ['cientifica', 'Lei Científica', '+Refino Exótico'],
+                    ['expansao', 'Lei Expansão', '+Produção 2x'],
+                    ['ecologica', 'Lei Ecológica', '+Biodomos & Paz'],
+                  ] as const
+                ).map(([lawId, title, desc]) => (
+                  <button
+                    key={lawId}
+                    type="button"
+                    onClick={() => onChangeGovernanceLaw(lawId)}
+                    className={`rounded-lg border p-2.5 text-left text-xs transition ${
+                      activeLaw === lawId
+                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                        : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="font-semibold">{title}</div>
+                    <div className="mt-0.5 text-[10px] text-slate-400">{desc}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-800 bg-[#0d1424] p-5 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-100">
+                Mercado Dinâmico Interplanetário ({planet.name})
+              </h2>
+              <span className="font-mono-tabular text-xs font-semibold text-amber-300">
+                Saldo: {playerCredits.toLocaleString('pt-BR')} Cr
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {marketQuotes.slice(0, 6).map((q) => {
+                const owned = playerInventory?.[q.resource] ?? 0;
+                return (
+                  <div
+                    key={q.resource}
+                    className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-100">{q.label}</span>
+                      <span className="text-[10px] text-cyan-300">{q.demandTag}</span>
+                    </div>
+                    <p className="font-mono-tabular mt-1 text-[11px] text-slate-400">
+                      Posse: {owned} · Compra {q.buyPrice} · Venda {q.sellPrice}
+                    </p>
+                    {onMarketTrade && (
+                      <div className="mt-2 flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onMarketTrade('buy', q, 5)}
+                          className="flex-1 rounded bg-sky-500/20 py-1 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/30"
+                        >
+                          +5 Comprar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={owned < 5}
+                          onClick={() => onMarketTrade('sell', q, 5)}
+                          className="flex-1 rounded bg-amber-500/20 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/30 disabled:opacity-40"
+                        >
+                          -5 Vender
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           {/* Coluna Esquerda: Propor Projeto Cowila */}

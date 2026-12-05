@@ -21,12 +21,87 @@ function clampByte(n: number): number {
 
 export interface ProceduralTerrainTextures {
   map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  aoMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 }
 
+export interface ProceduralRockPbrTextures {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  aoMap: THREE.CanvasTexture;
+}
+
+function hash2D(ix: number, iy: number, seed: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function tileableValueNoise(u: number, v: number, period: number, seed: number): number {
+  const x = u * period;
+  const y = v * period;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const wrap = (n: number) => ((n % period) + period) % period;
+  const n00 = hash2D(wrap(x0), wrap(y0), seed);
+  const n10 = hash2D(wrap(x0 + 1), wrap(y0), seed);
+  const n01 = hash2D(wrap(x0), wrap(y0 + 1), seed);
+  const n11 = hash2D(wrap(x0 + 1), wrap(y0 + 1), seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function buildSobelNormalCanvas(heightField: Float32Array, size: number, strength: number): HTMLCanvasElement | null {
+  const pair = makeCanvas(size);
+  if (!pair) return null;
+  const [canvas, ctx] = pair;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const idx = (x: number, y: number) => (((y + size) % size) * size) + ((x + size) % size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = heightField[idx(x - 1, y - 1)];
+      const t = heightField[idx(x, y - 1)];
+      const tr = heightField[idx(x + 1, y - 1)];
+      const l = heightField[idx(x - 1, y)];
+      const r = heightField[idx(x + 1, y)];
+      const bl = heightField[idx(x - 1, y + 1)];
+      const b = heightField[idx(x, y + 1)];
+      const br = heightField[idx(x + 1, y + 1)];
+
+      const dX = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const dY = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      let nx = -dX * strength;
+      let ny = -dY * strength;
+      let nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len;
+      ny /= len;
+      nz /= len;
+
+      const outIdx = (y * size + x) * 4;
+      data[outIdx] = clampByte((nx * 0.5 + 0.5) * 255);
+      data[outIdx + 1] = clampByte((ny * 0.5 + 0.5) * 255);
+      data[outIdx + 2] = clampByte((nz * 0.5 + 0.5) * 255);
+      data[outIdx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
 /**
- * Gera mapas procedurais de albedo + relevo (CanvasTexture) sem arquivos externos
- * para que o solo planetário tenha microdetalhes, crateras, fissuras ou hexágonos urbanos.
+ * Gera mapas procedurais PBR completos (albedo, Sobel normalMap, roughnessMap, aoMap e bumpMap)
+ * em 512x512 sem arquivos externos para solo planetário detalhado em nível AAA.
  */
 export function createBiomeTerrainTextures(
   biome: BiomeArchetype,
@@ -35,23 +110,87 @@ export function createBiomeTerrainTextures(
   crystalHex: number,
   seed: number,
 ): ProceduralTerrainTextures | null {
-  const albedoPair = makeCanvas(256);
-  const bumpPair = makeCanvas(256);
-  if (!albedoPair || !bumpPair) return null;
+  const size = 512;
+  const albedoPair = makeCanvas(size);
+  const bumpPair = makeCanvas(size);
+  const roughPair = makeCanvas(size);
+  const aoPair = makeCanvas(size);
+  if (!albedoPair || !bumpPair || !roughPair || !aoPair) return null;
 
   const [aCanvas, aCtx] = albedoPair;
   const [bCanvas, bCtx] = bumpPair;
+  const [rCanvas, rCtx] = roughPair;
+  const [oCanvas, oCtx] = aoPair;
 
   const [gr, gg, gb] = colorToRgb(groundHex);
   const [ar, ag, ab] = colorToRgb(accentHex);
   const [cr, cg, cb] = colorToRgb(crystalHex);
 
-  aCtx.fillStyle = `rgb(${gr}, ${gg}, ${gb})`;
-  aCtx.fillRect(0, 0, 256, 256);
-  bCtx.fillStyle = 'rgb(128, 128, 128)';
-  bCtx.fillRect(0, 0, 256, 256);
+  const heightField = new Float32Array(size * size);
+  const aImg = aCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const oImg = oCtx.createImageData(size, size);
 
-  // Pseudo-RNG local determinístico
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const o1 = tileableValueNoise(u, v, 6, seed);
+      const o2 = tileableValueNoise(u, v, 14, seed + 17);
+      const o3 = tileableValueNoise(u, v, 34, seed + 53);
+      const o4 = tileableValueNoise(u, v, 72, seed + 109);
+      let h = o1 * 0.48 + o2 * 0.27 + o3 * 0.16 + o4 * 0.09;
+
+      if (biome === 'obsidian-forge') {
+        const ridge = 1 - Math.abs(o2 * 2 - 1);
+        h = h * 0.65 + ridge * 0.35;
+      } else if (biome === 'crystal-archipelago') {
+        const ripple = Math.sin((u * 12 + o1 * 1.6) * Math.PI * 2) * 0.5 + 0.5;
+        h = h * 0.72 + ripple * 0.28;
+      }
+
+      heightField[y * size + x] = h;
+      const mix = Math.min(1, Math.max(0, (h - 0.28) * 1.45));
+      const grain = (o4 - 0.5) * 24;
+
+      const idx = (y * size + x) * 4;
+      aImg.data[idx] = clampByte(gr * (1 - mix * 0.65) + ar * (mix * 0.65) + grain);
+      aImg.data[idx + 1] = clampByte(gg * (1 - mix * 0.65) + ag * (mix * 0.65) + grain);
+      aImg.data[idx + 2] = clampByte(gb * (1 - mix * 0.65) + ab * (mix * 0.65) + grain);
+      aImg.data[idx + 3] = 255;
+
+      const bVal = clampByte(h * 255);
+      bImg.data[idx] = bVal;
+      bImg.data[idx + 1] = bVal;
+      bImg.data[idx + 2] = bVal;
+      bImg.data[idx + 3] = 255;
+
+      const roughBase =
+        biome === 'crystal-archipelago'
+          ? 145 - h * 58
+          : biome === 'obsidian-forge'
+            ? 195 - h * 65
+            : 215 - h * 48;
+      const rVal = clampByte(roughBase + (o3 - 0.5) * 32);
+      rImg.data[idx] = rVal;
+      rImg.data[idx + 1] = rVal;
+      rImg.data[idx + 2] = rVal;
+      rImg.data[idx + 3] = 255;
+
+      const aoVal = clampByte(130 + h * 125);
+      oImg.data[idx] = aoVal;
+      oImg.data[idx + 1] = aoVal;
+      oImg.data[idx + 2] = aoVal;
+      oImg.data[idx + 3] = 255;
+    }
+  }
+
+  aCtx.putImageData(aImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  oCtx.putImageData(oImg, 0, 0);
+
   let s = (seed ^ 0x9e3779b9) >>> 0;
   const rnd = () => {
     s = (Math.imul(1664525, s) + 1013904223) >>> 0;
@@ -59,112 +198,200 @@ export function createBiomeTerrainTextures(
   };
 
   if (biome === 'quarantine-metropolis') {
-    // Placas urbanas sutis
-    aCtx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.45)`;
-    aCtx.lineWidth = 2;
-    bCtx.strokeStyle = 'rgb(80, 80, 80)';
-    bCtx.lineWidth = 2;
-    for (let i = 0; i <= 256; i += 32) {
-      aCtx.beginPath();
-      aCtx.moveTo(i, 0);
-      aCtx.lineTo(i, 256);
-      aCtx.stroke();
-      aCtx.beginPath();
-      aCtx.moveTo(0, i);
-      aCtx.lineTo(256, i);
-      aCtx.stroke();
-      bCtx.beginPath();
-      bCtx.moveTo(i, 0);
-      bCtx.lineTo(i, 256);
-      bCtx.stroke();
-      bCtx.beginPath();
-      bCtx.moveTo(0, i);
-      bCtx.lineTo(256, i);
-      bCtx.stroke();
+    aCtx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.42)`;
+    aCtx.lineWidth = 3;
+    bCtx.strokeStyle = 'rgb(74, 74, 74)';
+    bCtx.lineWidth = 3;
+    rCtx.strokeStyle = 'rgb(110, 110, 110)';
+    rCtx.lineWidth = 3;
+    oCtx.strokeStyle = 'rgb(105, 105, 105)';
+    oCtx.lineWidth = 4;
+    for (let i = 0; i <= size; i += 64) {
+      for (const c of [aCtx, bCtx, rCtx, oCtx]) {
+        c.beginPath();
+        c.moveTo(i, 0);
+        c.lineTo(i, size);
+        c.stroke();
+        c.beginPath();
+        c.moveTo(0, i);
+        c.lineTo(size, i);
+        c.stroke();
+      }
     }
   } else {
-    // Camadas de solo e grãos orgânicos/minerais
-    for (let i = 0; i < 420; i++) {
-      const x = rnd() * 256;
-      const y = rnd() * 256;
-      const rad = 2 + rnd() * 14;
-      const mix = rnd();
-      const r = clampByte(gr * (1 - mix * 0.65) + ar * (mix * 0.65));
-      const g = clampByte(gg * (1 - mix * 0.65) + ag * (mix * 0.65));
-      const b = clampByte(gb * (1 - mix * 0.65) + ab * (mix * 0.65));
-      aCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.14 + rnd() * 0.22})`;
-      aCtx.beginPath();
-      aCtx.arc(x, y, rad, 0, Math.PI * 2);
-      aCtx.fill();
-
-      const h = clampByte(110 + (rnd() - 0.45) * 90);
-      bCtx.fillStyle = `rgba(${h}, ${h}, ${h}, 0.28)`;
-      bCtx.beginPath();
-      bCtx.arc(x, y, rad * 0.85, 0, Math.PI * 2);
-      bCtx.fill();
-    }
-
-    // Fissuras e veios cristalinos / vulcânicos
-    const veinCount = biome === 'obsidian-forge' || biome === 'crystal-archipelago' ? 22 : 12;
+    const veinCount = biome === 'obsidian-forge' || biome === 'crystal-archipelago' ? 28 : 16;
     for (let i = 0; i < veinCount; i++) {
-      const x0 = rnd() * 256;
-      const y0 = rnd() * 256;
-      const len = 18 + rnd() * 44;
+      const x0 = rnd() * size;
+      const y0 = rnd() * size;
+      const len = 28 + rnd() * 76;
       const ang = rnd() * Math.PI * 2;
       const x1 = x0 + Math.cos(ang) * len;
       const y1 = y0 + Math.sin(ang) * len;
 
       aCtx.strokeStyle =
         biome === 'obsidian-forge'
-          ? `rgba(${cr}, ${cg}, ${cb}, 0.48)`
-          : `rgba(${ar}, ${ag}, ${ab}, 0.36)`;
-      aCtx.lineWidth = 1.5 + rnd() * 1.5;
+          ? `rgba(${cr}, ${cg}, ${cb}, 0.45)`
+          : `rgba(${ar}, ${ag}, ${ab}, 0.34)`;
+      aCtx.lineWidth = 2 + rnd() * 2;
       aCtx.beginPath();
       aCtx.moveTo(x0, y0);
       aCtx.lineTo(x1, y1);
       aCtx.stroke();
 
-      bCtx.strokeStyle = 'rgb(64, 64, 64)';
-      bCtx.lineWidth = 2;
+      bCtx.strokeStyle = 'rgb(52, 52, 52)';
+      bCtx.lineWidth = 2.5;
       bCtx.beginPath();
       bCtx.moveTo(x0, y0);
       bCtx.lineTo(x1, y1);
       bCtx.stroke();
+
+      rCtx.strokeStyle = biome === 'crystal-archipelago' ? 'rgb(84, 84, 84)' : 'rgb(235, 235, 235)';
+      rCtx.lineWidth = 2.5;
+      rCtx.beginPath();
+      rCtx.moveTo(x0, y0);
+      rCtx.lineTo(x1, y1);
+      rCtx.stroke();
+
+      oCtx.strokeStyle = 'rgb(96, 96, 96)';
+      oCtx.lineWidth = 3.5;
+      oCtx.beginPath();
+      oCtx.moveTo(x0, y0);
+      oCtx.lineTo(x1, y1);
+      oCtx.stroke();
     }
 
-    // Micro-crateras
-    for (let i = 0; i < 18; i++) {
-      const cx = rnd() * 256;
-      const cy = rnd() * 256;
-      const r = 6 + rnd() * 15;
-      aCtx.strokeStyle = `rgba(${clampByte(ar + 22)}, ${clampByte(ag + 22)}, ${clampByte(ab + 22)}, 0.28)`;
-      aCtx.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const cx = rnd() * size;
+      const cy = rnd() * size;
+      const r = 10 + rnd() * 24;
+      aCtx.strokeStyle = `rgba(${clampByte(ar + 24)}, ${clampByte(ag + 24)}, ${clampByte(ab + 24)}, 0.25)`;
+      aCtx.lineWidth = 2.5;
       aCtx.beginPath();
       aCtx.arc(cx, cy, r, 0, Math.PI * 2);
       aCtx.stroke();
 
-      bCtx.strokeStyle = 'rgb(185, 185, 185)';
-      bCtx.lineWidth = 2.5;
+      bCtx.strokeStyle = 'rgb(198, 198, 198)';
+      bCtx.lineWidth = 3;
       bCtx.beginPath();
       bCtx.arc(cx, cy, r, 0, Math.PI * 2);
       bCtx.stroke();
+
+      oCtx.strokeStyle = 'rgb(112, 112, 112)';
+      oCtx.lineWidth = 3.5;
+      oCtx.beginPath();
+      oCtx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+      oCtx.stroke();
     }
   }
 
-  const map = new THREE.CanvasTexture(aCanvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(18, 18);
-  map.anisotropy = 8;
+  // Re-amostra bump final no heightField antes de gerar Sobel tangent-space normalMap
+  const finalBump = bCtx.getImageData(0, 0, size, size).data;
+  for (let i = 0; i < size * size; i++) {
+    heightField[i] = finalBump[i * 4] / 255;
+  }
+  const nCanvas = buildSobelNormalCanvas(heightField, size, 2.4);
+  if (!nCanvas) return null;
 
-  const bumpMap = new THREE.CanvasTexture(bCanvas);
-  bumpMap.wrapS = THREE.RepeatWrapping;
-  bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(18, 18);
-  bumpMap.anisotropy = 8;
+  const configureMap = (canvas: HTMLCanvasElement, isSrgb: boolean) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    if (isSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(16, 16);
+    tex.anisotropy = 8;
+    return tex;
+  };
 
-  return { map, bumpMap };
+  return {
+    map: configureMap(aCanvas, true),
+    normalMap: configureMap(nCanvas, false),
+    roughnessMap: configureMap(rCanvas, false),
+    aoMap: configureMap(oCanvas, false),
+    bumpMap: configureMap(bCanvas, false),
+  };
+}
+
+/**
+ * Gera mapas PBR estratificados 256x256 (albedo, normalMap, roughnessMap, aoMap)
+ * para formações rochosas escarpadas, falésias e depósitos minerais alienígenas.
+ */
+export function createRockPbrTextures(
+  groundHex: number,
+  accentHex: number,
+  seed: number,
+): ProceduralRockPbrTextures | null {
+  const size = 256;
+  const aPair = makeCanvas(size);
+  const rPair = makeCanvas(size);
+  const oPair = makeCanvas(size);
+  if (!aPair || !rPair || !oPair) return null;
+
+  const [aCanvas, aCtx] = aPair;
+  const [rCanvas, rCtx] = rPair;
+  const [oCanvas, oCtx] = oPair;
+
+  const [gr, gg, gb] = colorToRgb(groundHex);
+  const [ar, ag, ab] = colorToRgb(accentHex);
+
+  const heightField = new Float32Array(size * size);
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const oImg = oCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const strata = Math.sin((v * 10 + tileableValueNoise(u, v, 5, seed) * 1.8) * Math.PI * 2) * 0.5 + 0.5;
+      const crack = 1 - Math.abs(tileableValueNoise(u, v, 18, seed + 31) * 2 - 1);
+      const fine = tileableValueNoise(u, v, 44, seed + 89);
+      const h = strata * 0.45 + crack * 0.38 + fine * 0.17;
+      heightField[y * size + x] = h;
+
+      const mix = strata * 0.6 + fine * 0.4;
+      const idx = (y * size + x) * 4;
+      aImg.data[idx] = clampByte(gr * 0.55 * (1 - mix) + ar * 0.72 * mix + 32);
+      aImg.data[idx + 1] = clampByte(gg * 0.55 * (1 - mix) + ag * 0.72 * mix + 34);
+      aImg.data[idx + 2] = clampByte(gb * 0.55 * (1 - mix) + ab * 0.72 * mix + 38);
+      aImg.data[idx + 3] = 255;
+
+      const rVal = clampByte(228 - crack * 70 + (fine - 0.5) * 25);
+      rImg.data[idx] = rVal;
+      rImg.data[idx + 1] = rVal;
+      rImg.data[idx + 2] = rVal;
+      rImg.data[idx + 3] = 255;
+
+      const aoVal = clampByte(115 + h * 135);
+      oImg.data[idx] = aoVal;
+      oImg.data[idx + 1] = aoVal;
+      oImg.data[idx + 2] = aoVal;
+      oImg.data[idx + 3] = 255;
+    }
+  }
+
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  oCtx.putImageData(oImg, 0, 0);
+
+  const nCanvas = buildSobelNormalCanvas(heightField, size, 3.1);
+  if (!nCanvas) return null;
+
+  const prep = (c: HTMLCanvasElement, isSrgb: boolean) => {
+    const tex = new THREE.CanvasTexture(c);
+    if (isSrgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.anisotropy = 4;
+    return tex;
+  };
+
+  return {
+    map: prep(aCanvas, true),
+    normalMap: prep(nCanvas, false),
+    roughnessMap: prep(rCanvas, false),
+    aoMap: prep(oCanvas, false),
+  };
 }
 
 /**

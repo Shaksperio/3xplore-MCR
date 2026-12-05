@@ -30,7 +30,15 @@ import {
   parseSeed64Hex,
   resolveWorldBySeed64,
 } from './procedural64Engine';
-import { buildNasaRealSystems } from '../space/nasaAstrophysics';
+import {
+  buildNasaRealSystems,
+} from '../space/nasaAstrophysics';
+import {
+  computeHabitableZoneAu,
+  computeOrbitSummaryMetrics,
+} from '../space/keplerianPhysics';
+import { enrichPlanetWithCausalScience } from '../planet/planetAssembler';
+import { generateStarProfile } from '../universe/starGenerator';
 
 export interface PortalGlyphDef {
   hex: string;
@@ -540,16 +548,29 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
       systemIndex: sysIdx + 1,
       bodySlot: 0,
     });
+    const lum = tpl.spectralClass === 'O1 Blue' ? 2.4 : tpl.spectralClass === 'E8 Emerald' ? 1.55 : tpl.spectralClass === 'K5 Amber' ? 0.55 : 1.0;
+    const tempK = tpl.spectralClass === 'O1 Blue' ? 11200 : tpl.spectralClass === 'E8 Emerald' ? 6600 : tpl.spectralClass === 'K5 Amber' ? 4350 : 5778;
+    const starProfile = generateStarProfile(sysSeed64, {
+      spectralClass: tpl.spectralClass,
+      luminositySolar: lum,
+      effectiveTempK: tempK,
+      starColorHex: tpl.starColor,
+    });
     return {
       ...tpl,
       universeLayer: 'tomas-canon',
       seed64: formatSeed64Hex(sysSeed64),
+      naifId: `TOMAS-SYS-${sysIdx + 1}`,
       name: `${tpl.name}${uSuffix}`,
       galaxyId,
       cosmicIdentity: sysIdentity,
       planets: [],
-      stellarLuminosityLsun: tpl.spectralClass === 'O1 Blue' ? 2.4 : 1.0,
+      stellarLuminosityLsun: lum,
+      spectralTempK: tempK,
+      habitableZoneAu: computeHabitableZoneAu(lum),
       distanceFromEarthLy: tpl.warpDistanceLy,
+      starProfile,
+      lunarSystemSignature: `${starProfile.orbitArchitectureLabel} · ${starProfile.lunarArchitectureLabel}`,
     };
   });
 
@@ -587,6 +608,18 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
         : 0;
 
     const distanceAu = Number((0.45 + pIdx * 0.65).toFixed(2));
+    const orbitalPeriodDays = Number((Math.pow(distanceAu, 1.5) * 365.256).toFixed(2));
+    const orbitalInclinationDeg = Number(((pIdx - 1) * 1.4).toFixed(2));
+    const keplerian = {
+      semiMajorAxisAu: distanceAu,
+      eccentricity: Number((0.018 + (seed % 7) * 0.014).toFixed(4)),
+      inclinationDeg: orbitalInclinationDeg,
+      longitudeAscendingNodeDeg: Number(((seed % 360)).toFixed(1)),
+      argumentPeriapsisDeg: Number((((seed >> 8) % 360)).toFixed(1)),
+      meanAnomalyEpochDeg: Number((((seed >> 16) % 360)).toFixed(1)),
+      orbitalPeriodDays,
+    };
+    const orbitMetrics = computeOrbitSummaryMetrics(keplerian, 1.0);
     const gravityG = spec.isMoon ? 0.24 : spec.id === 'planet-001' ? 0.92 : 1.0;
 
     const planet: PlanetDefinition = {
@@ -605,6 +638,11 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
       }),
       seed128: desc.seed,
       seed64: formatSeed64Hex(seed64Big),
+      naifId: `TOMAS-${spec.id.toUpperCase()}`,
+      keplerian,
+      perihelionAu: orbitMetrics.perihelionAu,
+      aphelionAu: orbitMetrics.aphelionAu,
+      meanOrbitalVelocityKms: orbitMetrics.meanVelocityKms,
       name: `${spec.name}${universeNode && universeNode.generationDepth > 0 ? ` [${universeNode.branchPolarization.split('-')[0].toUpperCase()}]` : ''}`,
       subtitle: spec.subtitle,
       description: spec.description,
@@ -638,8 +676,8 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
       orbitSpeed: (0.34 / (1 + pIdx * 0.45)) * branchBias,
       planetRadius: 0.34 + (seed % 3) * 0.08,
       distanceAu,
-      orbitalPeriodDays: Math.round(Math.pow(distanceAu, 1.5) * 365.25),
-      orbitalInclinationDeg: Number(((pIdx - 1) * 1.4).toFixed(2)),
+      orbitalPeriodDays,
+      orbitalInclinationDeg,
       gravityG,
       escapeVelocityKms: Number((Math.sqrt(gravityG) * (spec.isMoon ? 3.5 : 10.6)).toFixed(2)),
       habitabilityScore: spec.id === 'crystal-archipelago' ? 91 : spec.id === 'quarantine-city' ? 88 : 62,
@@ -648,9 +686,10 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
       isCanonicalTomasWorld: spec.isCanonicalTomasWorld,
     };
 
-    sys.planets.push(planet);
-    planetsById.set(planet.id, planet);
-    planetsByGlyph.set(planet.glyphAddress, planet);
+    const enrichedPlanet = enrichPlanetWithCausalScience(planet, sys);
+    sys.planets.push(enrichedPlanet);
+    planetsById.set(enrichedPlanet.id, enrichedPlanet);
+    planetsByGlyph.set(enrichedPlanet.glyphAddress, enrichedPlanet);
   }
 
   for (const sys of systems) {

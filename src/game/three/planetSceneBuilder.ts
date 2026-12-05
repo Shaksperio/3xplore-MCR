@@ -7,12 +7,15 @@ import type {
 } from '../expansion/contracts';
 import { createSeededRng } from '../expansion/proceduralUniverse';
 import type { OrganicFormId } from '../opening/openingFlow';
-import { sampleLocalTerrainHeight } from '../planets/planetTerrain';
+import { sampleGeologyAwareTerrainHeight } from '../planets/planetTerrain';
 import type { GraphicsProfile } from '../rendering/cng';
-import { createApprovedModuleMesh } from './moduleMeshes';
+import { ChunkGridManager, ColliderRegistry, computeChunkKey } from '../world/chunkCollisionManager';
+import { createApprovedModuleMesh, getModuleColliderSpecs } from './moduleMeshes';
 import {
   createBiomeTerrainTextures,
+  createRockPbrTextures,
   createWaterCausticsTexture,
+  type ProceduralRockPbrTextures,
 } from './proceduralTextures';
 import { SpaceshipRig } from './spaceshipRig';
 
@@ -29,6 +32,7 @@ export interface MinableTargetData {
 }
 
 export interface RoamingCreature {
+  id: string;
   group: THREE.Group;
   originX: number;
   originZ: number;
@@ -51,6 +55,9 @@ export interface BuiltPlanetScene {
   portalTriggerMesh: THREE.Object3D;
   creatures: RoamingCreature[];
   hazardParticles: THREE.Points | null;
+  colliders: ColliderRegistry;
+  waterLevelY: number | null;
+  updateChunks: (playerX: number, playerZ: number) => void;
   heightAt: (x: number, z: number) => number;
   syncPlacements: (placements: readonly ReadyConstructionPlacement[]) => void;
   update: (dt: number, elapsed: number) => void;
@@ -252,27 +259,51 @@ function buildCompositeCreature(
   return { group: g, legs, head };
 }
 
-function buildCompositeFlora(rng: () => number, floraColor: number, crystalColor: number): THREE.Group {
+function ensureUv2(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (geo.attributes.uv && !geo.attributes.uv2) {
+    geo.setAttribute('uv2', geo.attributes.uv);
+  }
+  return geo;
+}
+
+function buildCompositeFlora(
+  rng: () => number,
+  floraColor: number,
+  crystalColor: number,
+): { group: THREE.Group; trunkRadius: number; totalHeight: number } {
   const g = new THREE.Group();
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f4756, roughness: 0.88, metalness: 0.08 });
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4454,
+    roughness: 0.84,
+    metalness: 0.1,
+    envMapIntensity: 0.9,
+  });
   const crownMat = new THREE.MeshStandardMaterial({
     color: floraColor,
     emissive: crystalColor,
-    emissiveIntensity: 0.34,
-    roughness: 0.52,
+    emissiveIntensity: 0.36,
+    roughness: 0.44,
+    metalness: 0.06,
+    envMapIntensity: 1.15,
   });
   const podMat = new THREE.MeshStandardMaterial({
     color: crystalColor,
     emissive: crystalColor,
-    emissiveIntensity: 1.25,
-    roughness: 0.25,
+    emissiveIntensity: 1.35,
+    roughness: 0.2,
+    metalness: 0.15,
   });
 
-  const height = 1.9 + rng() * 2.4;
+  const height = 2.0 + rng() * 2.5;
+  const trunkScale = 0.85 + rng() * 0.45;
+  const baseRadius = 0.52 * trunkScale;
 
-  // Base com raízes para não parecer cilindro colado
-  const rootBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.52, 0.45, 7), trunkMat);
-  rootBase.position.y = 0.22;
+  // Base com raízes orgânicas bifurcadas
+  const rootBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28 * trunkScale, baseRadius, 0.48, 8),
+    trunkMat,
+  );
+  rootBase.position.y = 0.24;
   rootBase.castShadow = true;
   rootBase.receiveShadow = true;
   g.add(rootBase);
@@ -282,47 +313,87 @@ function buildCompositeFlora(rng: () => number, floraColor: number, crystalColor
   swayPivot.userData.swayPhase = rng() * Math.PI * 2;
   g.add(swayPivot);
 
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, height, 8), trunkMat);
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.13 * trunkScale, 0.26 * trunkScale, height, 9),
+    trunkMat,
+  );
   trunk.position.y = height / 2;
   trunk.castShadow = true;
+  trunk.receiveShadow = true;
   swayPivot.add(trunk);
 
-  // Copa em 2 níveis estilizados (No Man's Sky)
-  const capRadius = 0.95 + rng() * 0.55;
+  // Galhos laterais + folhagem alienígena em múltiplos níveis
+  const capRadius = (0.98 + rng() * 0.58) * Math.max(0.95, trunkScale * 0.92);
   const lowerCap = new THREE.Mesh(new THREE.DodecahedronGeometry(capRadius, 1), crownMat);
-  lowerCap.scale.set(1.1, 0.52, 1.1);
-  lowerCap.position.y = height + 0.1;
+  lowerCap.scale.set(1.15, 0.48, 1.15);
+  lowerCap.position.y = height + 0.08;
   lowerCap.castShadow = true;
+  lowerCap.receiveShadow = true;
   swayPivot.add(lowerCap);
 
-  const upperCap = new THREE.Mesh(new THREE.ConeGeometry(capRadius * 0.72, 1.05, 7), crownMat);
-  upperCap.position.y = height + 0.65;
+  const upperCap = new THREE.Mesh(new THREE.ConeGeometry(capRadius * 0.72, 1.1, 8), crownMat);
+  upperCap.position.y = height + 0.68;
   upperCap.castShadow = true;
   swayPivot.add(upperCap);
 
-  // Frutos/esporos bioluminescentes laterais
-  for (let p = 0; p < 2; p++) {
-    const a = p * Math.PI + rng();
-    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), podMat);
-    pod.position.set(Math.cos(a) * 0.52, height * 0.75, Math.sin(a) * 0.52);
-    swayPivot.add(pod);
+  // Frondes laterais e esporos bioluminescentes
+  for (let p = 0; p < 3; p++) {
+    const a = (p / 3) * Math.PI * 2 + rng() * 0.5;
+    const armLen = 0.58 + rng() * 0.32;
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.085, armLen, 6), trunkMat);
+    arm.position.set(Math.cos(a) * armLen * 0.48, height * 0.72, Math.sin(a) * armLen * 0.48);
+    arm.rotation.z = -Math.cos(a) * 0.75;
+    arm.rotation.x = Math.sin(a) * 0.75;
+    arm.castShadow = true;
+    swayPivot.add(arm);
+
+    const frond = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), crownMat);
+    frond.scale.set(1.35, 0.45, 0.85);
+    frond.position.set(Math.cos(a) * armLen * 0.92, height * 0.8, Math.sin(a) * armLen * 0.92);
+    frond.rotation.y = a;
+    frond.castShadow = true;
+    swayPivot.add(frond);
+
+    if (p < 2) {
+      const pod = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), podMat);
+      pod.position.set(Math.cos(a + 0.4) * 0.56, height * 0.7, Math.sin(a + 0.4) * 0.56);
+      swayPivot.add(pod);
+    }
   }
 
-  return g;
+  return { group: g, trunkRadius: Math.max(0.42, baseRadius * 0.98), totalHeight: height + 1.25 };
 }
 
-function buildCompositeMineral(rng: () => number, crystalColor: number): THREE.Group {
+function buildCompositeMineral(
+  rng: () => number,
+  crystalColor: number,
+  rockTex: ProceduralRockPbrTextures | null,
+): { group: THREE.Group; boundRadius: number; totalHeight: number } {
   const g = new THREE.Group();
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x3f4754, roughness: 0.9, metalness: 0.16 });
-  const veinMat = new THREE.MeshStandardMaterial({
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: rockTex?.map,
+    normalMap: rockTex?.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: rockTex?.roughnessMap,
+    aoMap: rockTex?.aoMap,
+    aoMapIntensity: 0.75,
+    roughness: 0.88,
+    metalness: 0.14,
+  });
+  const veinMat = new THREE.MeshPhysicalMaterial({
     color: crystalColor,
     emissive: crystalColor,
     emissiveIntensity: 1.25,
-    roughness: 0.18,
-    metalness: 0.42,
+    roughness: 0.14,
+    metalness: 0.25,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.12,
   });
-  const base = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75 + rng() * 0.35, 0), rockMat);
-  base.scale.set(1.2, 0.75, 1.15);
+  const baseRadius = 0.78 + rng() * 0.35;
+  const baseGeo = ensureUv2(new THREE.DodecahedronGeometry(baseRadius, 1));
+  const base = new THREE.Mesh(baseGeo, rockMat);
+  base.scale.set(1.22, 0.74, 1.15);
   base.position.y = 0.42;
   base.castShadow = true;
   base.receiveShadow = true;
@@ -335,6 +406,110 @@ function buildCompositeMineral(rng: () => number, crystalColor: number): THREE.G
     shard.rotation.set((rng() - 0.5) * 0.55, rng() * Math.PI, (rng() - 0.5) * 0.55);
     shard.castShadow = true;
     g.add(shard);
+  }
+  return { group: g, boundRadius: baseRadius * 1.15, totalHeight: 2.4 };
+}
+
+function buildRockOutcropGroup(
+  rng: () => number,
+  rockTex: ProceduralRockPbrTextures | null,
+  fallbackHex: number,
+): { group: THREE.Group; boundRadius: number; totalHeight: number } {
+  const g = new THREE.Group();
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: rockTex ? 0xffffff : fallbackHex,
+    map: rockTex?.map,
+    normalMap: rockTex?.normalMap,
+    normalScale: new THREE.Vector2(1.45, 1.45),
+    roughnessMap: rockTex?.roughnessMap,
+    aoMap: rockTex?.aoMap,
+    aoMapIntensity: 0.8,
+    roughness: 0.92,
+    metalness: 0.1,
+    envMapIntensity: 1.0,
+  });
+
+  const mainScale = 1.6 + rng() * 2.1;
+  const heightScale = 0.72 + rng() * 0.45;
+  const mainGeo = ensureUv2(new THREE.DodecahedronGeometry(mainScale, 1));
+  const mainRock = new THREE.Mesh(mainGeo, rockMat);
+  mainRock.scale.set(1.25, heightScale, 0.92);
+  mainRock.rotation.set((rng() - 0.5) * 0.25, rng() * Math.PI * 2, (rng() - 0.5) * 0.25);
+  mainRock.position.y = mainScale * 0.36;
+  mainRock.castShadow = true;
+  mainRock.receiveShadow = true;
+  g.add(mainRock);
+
+  const subCount = 2 + Math.floor(rng() * 3);
+  for (let i = 0; i < subCount; i++) {
+    const s = mainScale * (0.42 + rng() * 0.35);
+    const subGeo = ensureUv2(new THREE.DodecahedronGeometry(s, 0));
+    const sub = new THREE.Mesh(subGeo, rockMat);
+    const ang = (i / subCount) * Math.PI * 2 + rng() * 0.5;
+    sub.position.set(
+      Math.cos(ang) * mainScale * 0.85,
+      s * 0.32,
+      Math.sin(ang) * mainScale * 0.85,
+    );
+    sub.scale.set(1.15, 0.58 + rng() * 0.4, 0.95);
+    sub.rotation.set(0.2, ang, (rng() - 0.5) * 0.4);
+    sub.castShadow = true;
+    sub.receiveShadow = true;
+    g.add(sub);
+  }
+  return {
+    group: g,
+    boundRadius: mainScale * 1.18,
+    totalHeight: mainScale * (0.45 + heightScale),
+  };
+}
+
+function buildCavernArchGroup(
+  rockTex: ProceduralRockPbrTextures | null,
+  fallbackHex: number,
+  crystalColor: number,
+): THREE.Group {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: rockTex ? 0xffffff : fallbackHex,
+    map: rockTex?.map,
+    normalMap: rockTex?.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: rockTex?.roughnessMap,
+    aoMap: rockTex?.aoMap,
+    roughness: 0.92,
+    metalness: 0.08,
+  });
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: crystalColor,
+    emissive: crystalColor,
+    emissiveIntensity: 1.1,
+    roughness: 0.25,
+  });
+
+  const leftWall = new THREE.Mesh(ensureUv2(new THREE.BoxGeometry(2.1, 3.6, 7.2)), stoneMat);
+  leftWall.position.set(-2.9, 1.7, 0);
+  leftWall.castShadow = true;
+  leftWall.receiveShadow = true;
+  g.add(leftWall);
+
+  const rightWall = new THREE.Mesh(ensureUv2(new THREE.BoxGeometry(2.1, 3.6, 7.2)), stoneMat);
+  rightWall.position.set(2.9, 1.7, 0);
+  rightWall.castShadow = true;
+  rightWall.receiveShadow = true;
+  g.add(rightWall);
+
+  const roof = new THREE.Mesh(ensureUv2(new THREE.BoxGeometry(8.2, 1.4, 7.6)), stoneMat);
+  roof.position.set(0, 3.9, 0);
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  g.add(roof);
+
+  for (const sx of [-1.7, 1.7]) {
+    const stalactite = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.85, 6), crystalMat);
+    stalactite.rotation.x = Math.PI;
+    stalactite.position.set(sx, 2.85, 1.4);
+    g.add(stalactite);
   }
   return g;
 }
@@ -362,13 +537,46 @@ export function buildPlanetScene(
   const swayNodes: THREE.Object3D[] = [];
   const disposableTextures: THREE.Texture[] = [];
 
+  const colliders = new ColliderRegistry();
+  let chunkGrid: ChunkGridManager | null = null;
+
   const isArchipelago = planet.biome === 'crystal-archipelago';
   const isMetropolis = planet.biome === 'quarantine-metropolis';
-  const reliefAmp = planet.id === 'planet-001' ? 2.4 : 1.75;
+  const isGasGiant = Boolean(planet.physical?.isGasGiant);
+  const hasProceduralOcean =
+    !isArchipelago &&
+    !isGasGiant &&
+    Boolean(planet.geology?.liquidWaterPossible) &&
+    (planet.geology?.oceanCoveragePct ?? 0) >= 22;
+  const waterLevelY: number | null = isArchipelago || hasProceduralOcean ? -1.1 : null;
+  const reliefAmp = planet.id === 'planet-001' ? 2.4 : 1.85;
+
+  const archipelagoIslands = [
+    { id: 'sanctuary', x: 0, z: 18, rx: 38, rz: 34 },
+    { id: 'west', x: -66, z: -28, rx: 22, rz: 20 },
+    { id: 'east', x: 68, z: -22, rx: 24, rz: 21 },
+    { id: 'north', x: 4, z: 88, rx: 21, rz: 18 },
+    { id: 'south', x: -12, z: -78, rx: 19, rz: 18 },
+  ];
 
   const heightAt = (x: number, z: number): number => {
-    if (isArchipelago || isMetropolis) return 0;
-    return sampleLocalTerrainHeight(planet.seed, x, z, reliefAmp, 15);
+    if (isMetropolis || isGasGiant) return 0;
+    if (isArchipelago) {
+      for (const isl of archipelagoIslands) {
+        const nx = (x - isl.x) / (isl.rx * 0.94);
+        const nz = (z - isl.z) / (isl.rz * 0.94);
+        if (nx * nx + nz * nz <= 1) return 0;
+      }
+      return -2.4;
+    }
+    return sampleGeologyAwareTerrainHeight(planet.seed, x, z, {
+      reliefAmplitude: reliefAmp,
+      tectonicIndex: planet.geology?.tectonicIndex,
+      craterDensity: planet.geology?.craterDensity,
+      volcanismIndex: planet.geology?.volcanismIndex,
+      oceanCoveragePct: planet.geology?.oceanCoveragePct,
+      hasWaterPlane: hasProceduralOcean,
+    });
   };
 
   // SkyDome com gradiente shader, sol e estrelas
@@ -437,7 +645,7 @@ export function buildPlanetScene(
   skyHorizonGroup.add(cloudRingGroup);
   root.add(skyHorizonGroup);
 
-  // Textura procedural do solo
+  // Texturas procedurais PBR do solo e formações rochosas estratificadas
   const terrainTex = createBiomeTerrainTextures(
     planet.biome,
     planet.palette.ground,
@@ -446,7 +654,22 @@ export function buildPlanetScene(
     planet.seed,
   );
   if (terrainTex) {
-    disposableTextures.push(terrainTex.map, terrainTex.bumpMap);
+    disposableTextures.push(
+      terrainTex.map,
+      terrainTex.normalMap,
+      terrainTex.roughnessMap,
+      terrainTex.aoMap,
+      terrainTex.bumpMap,
+    );
+  }
+
+  const rockTex = createRockPbrTextures(
+    planet.palette.ground,
+    planet.palette.groundAccent,
+    planet.seed + 77,
+  );
+  if (rockTex) {
+    disposableTextures.push(rockTex.map, rockTex.normalMap, rockTex.roughnessMap, rockTex.aoMap);
   }
 
   let waterCausticsTex: THREE.CanvasTexture | null = null;
@@ -457,13 +680,17 @@ export function buildPlanetScene(
 
     const ocean = new THREE.Mesh(
       new THREE.PlaneGeometry(360, 360),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: planet.palette.water,
         map: waterCausticsTex ?? undefined,
         emissive: 0x063b50,
-        emissiveIntensity: 0.48,
-        roughness: 0.2,
-        metalness: 0.32,
+        emissiveIntensity: 0.42,
+        roughness: 0.14,
+        metalness: 0.14,
+        clearcoat: 0.88,
+        clearcoatRoughness: 0.1,
+        reflectivity: 0.92,
+        envMapIntensity: 1.5,
         transparent: true,
         opacity: 0.92,
       }),
@@ -473,83 +700,170 @@ export function buildPlanetScene(
     ocean.receiveShadow = true;
     root.add(ocean);
 
-    const islands = [
-      { id: 'sanctuary', x: 0, z: 18, rx: 38, rz: 34 },
-      { id: 'west', x: -66, z: -28, rx: 22, rz: 20 },
-      { id: 'east', x: 68, z: -22, rx: 24, rz: 21 },
-      { id: 'north', x: 4, z: 88, rx: 21, rz: 18 },
-      { id: 'south', x: -12, z: -78, rx: 19, rz: 18 },
-    ];
+    const islands = archipelagoIslands;
     const baseMat = new THREE.MeshStandardMaterial({
       color: planet.palette.ground,
       map: terrainTex?.map,
-      bumpMap: terrainTex?.bumpMap,
-      bumpScale: 0.35,
+      normalMap: terrainTex?.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: terrainTex?.roughnessMap,
+      aoMap: terrainTex?.aoMap,
+      aoMapIntensity: 0.7,
       roughness: 0.92,
+      envMapIntensity: 1.05,
     });
     const topMat = new THREE.MeshStandardMaterial({
       color: planet.palette.groundAccent,
       map: terrainTex?.map,
-      bumpMap: terrainTex?.bumpMap,
-      bumpScale: 0.25,
-      roughness: 0.94,
+      normalMap: terrainTex?.normalMap,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: terrainTex?.roughnessMap,
+      aoMap: terrainTex?.aoMap,
+      aoMapIntensity: 0.65,
+      roughness: 0.9,
+      envMapIntensity: 1.05,
     });
+    const baseGeo = ensureUv2(new THREE.SphereGeometry(1, 28, 16));
+    const topGeo = ensureUv2(new THREE.CircleGeometry(1, 36));
     for (const isl of islands) {
-      const base = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), baseMat);
+      const base = new THREE.Mesh(baseGeo, baseMat);
       base.scale.set(isl.rx, 2.7, isl.rz);
       base.position.set(isl.x, -2.7, isl.z);
       base.receiveShadow = true;
       root.add(base);
 
-      const top = new THREE.Mesh(new THREE.CircleGeometry(1, 36), topMat);
+      const top = new THREE.Mesh(topGeo, topMat);
       top.scale.set(isl.rx * 0.96, isl.rz * 0.96, 1);
       top.rotation.x = -Math.PI / 2;
       top.position.set(isl.x, 0.015, isl.z);
       top.receiveShadow = true;
       root.add(top);
+
+      colliders.addCylinder({
+        id: `island-${isl.id}`,
+        tag: 'island',
+        x: isl.x,
+        z: isl.z,
+        radius: Math.min(isl.rx, isl.rz) * 0.93,
+        minY: -3,
+        maxY: 0.02,
+        walkableTop: true,
+      });
     }
 
-    const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x8b9e9b, roughness: 0.78, metalness: 0.12 });
+    const bridgeMat = new THREE.MeshStandardMaterial({
+      color: 0x8b9e9b,
+      normalMap: rockTex?.normalMap,
+      roughnessMap: rockTex?.roughnessMap,
+      roughness: 0.76,
+      metalness: 0.14,
+    });
     const bridgeLinks = [
       [{ x: -34, z: 0 }, { x: -49, z: -18 }],
       [{ x: 35, z: 3 }, { x: 52, z: -15 }],
       [{ x: 2, z: 48 }, { x: 4, z: 70 }],
       [{ x: -8, z: -15 }, { x: -10, z: -61 }],
     ];
-    for (const [a, b] of bridgeLinks) {
+    bridgeLinks.forEach(([a, b], bIdx) => {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const len = Math.hypot(dx, dz);
+      const rotY = Math.atan2(dx, dz);
+      const cx = (a.x + b.x) / 2;
+      const cz = (a.z + b.z) / 2;
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.65, len), bridgeMat);
-      bridge.position.set((a.x + b.x) / 2, -0.05, (a.z + b.z) / 2);
-      bridge.rotation.y = Math.atan2(dx, dz);
+      bridge.position.set(cx, -0.05, cz);
+      bridge.rotation.y = rotY;
       bridge.castShadow = true;
       bridge.receiveShadow = true;
       root.add(bridge);
-    }
+
+      colliders.addBox({
+        id: `bridge-${bIdx}`,
+        tag: 'bridge',
+        x: cx,
+        z: cz,
+        halfW: 2.75,
+        halfD: len / 2 + 1.2,
+        minY: -0.6,
+        maxY: 0.28,
+        rotationY: rotY,
+        walkableTop: true,
+      });
+    });
+  } else if (isGasGiant) {
+    // Gigante gasoso: convés atmosférico flutuante + faixas densas de nuvens abaixo
+    const cloudMatGiant = new THREE.MeshStandardMaterial({
+      color: planet.palette.ground,
+      emissive: planet.palette.groundAccent,
+      emissiveIntensity: 0.28,
+      roughness: 0.9,
+    });
+    const cloudFloor = new THREE.Mesh(new THREE.PlaneGeometry(360, 360), cloudMatGiant);
+    cloudFloor.rotation.x = -Math.PI / 2;
+    cloudFloor.position.y = -4.5;
+    root.add(cloudFloor);
+
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.34 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(52, 0.8, 52), deckMat);
+    deck.position.set(0, -0.4, 0);
+    deck.receiveShadow = true;
+    root.add(deck);
+    colliders.addBox({
+      id: 'aerostat-deck',
+      tag: 'platform',
+      x: 0,
+      z: 0,
+      halfW: 26,
+      halfD: 26,
+      minY: -1,
+      maxY: 0,
+      walkableTop: true,
+    });
   } else {
-    const planeGeo = new THREE.PlaneGeometry(240, 240, 56, 56);
-    planeGeo.rotateX(-Math.PI / 2);
-    const pos = planeGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vz = pos.getZ(i);
-      pos.setY(i, heightAt(vx, vz));
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: terrainTex?.map,
+      normalMap: terrainTex?.normalMap,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: terrainTex?.roughnessMap,
+      aoMap: terrainTex?.aoMap,
+      aoMapIntensity: 0.72,
+      roughness: 0.9,
+      metalness: 0.08,
+      envMapIntensity: 1.05,
+    });
+    chunkGrid = new ChunkGridManager({
+      worldHalfExtent: 108,
+      chunkSize: 36,
+      material: groundMat,
+      heightAt,
+    });
+    chunkGrid.update(planet.spawn.x, planet.spawn.z);
+    root.add(chunkGrid.group);
+
+    if (hasProceduralOcean) {
+      waterCausticsTex = createWaterCausticsTexture(planet.palette.water);
+      if (waterCausticsTex) disposableTextures.push(waterCausticsTex);
+      const ocean = new THREE.Mesh(
+        new THREE.PlaneGeometry(320, 320),
+        new THREE.MeshPhysicalMaterial({
+          color: planet.palette.water,
+          map: waterCausticsTex ?? undefined,
+          emissive: 0x063b50,
+          emissiveIntensity: 0.35,
+          roughness: 0.16,
+          metalness: 0.12,
+          clearcoat: 0.85,
+          transparent: true,
+          opacity: 0.88,
+        }),
+      );
+      ocean.rotation.x = -Math.PI / 2;
+      ocean.position.y = -1.1;
+      ocean.receiveShadow = true;
+      root.add(ocean);
     }
-    planeGeo.computeVertexNormals();
-    const ground = new THREE.Mesh(
-      planeGeo,
-      new THREE.MeshStandardMaterial({
-        color: planet.palette.ground,
-        map: terrainTex?.map,
-        bumpMap: terrainTex?.bumpMap,
-        bumpScale: 0.42,
-        roughness: 0.9,
-        metalness: 0.08,
-      }),
-    );
-    ground.receiveShadow = true;
-    root.add(ground);
 
     if (isMetropolis) {
       const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
@@ -578,7 +892,7 @@ export function buildPlanetScene(
         { x: -46, z: -12, w: 9, h: 18, d: 14 },
         { x: 46, z: 12, w: 10, h: 25, d: 11 },
       ];
-      for (const b of bSpecs) {
+      bSpecs.forEach((b, bIdx) => {
         const bGroup = new THREE.Group();
         const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), bldgMat);
         body.position.y = b.h / 2;
@@ -590,7 +904,19 @@ export function buildPlanetScene(
         bGroup.add(strip);
         bGroup.position.set(b.x, 0, b.z);
         root.add(bGroup);
-      }
+
+        colliders.addBox({
+          id: `building-${bIdx}`,
+          tag: 'building',
+          x: b.x,
+          z: b.z,
+          halfW: b.w / 2,
+          halfD: b.d / 2,
+          minY: 0,
+          maxY: b.h,
+          walkableTop: true,
+        });
+      });
     }
   }
 
@@ -604,16 +930,49 @@ export function buildPlanetScene(
   root.add(shipRig.root);
   scannableMeshes.push(shipRig.root);
 
+  colliders.addCylinder({
+    id: 'spaceship-hull',
+    tag: 'ship',
+    x: planet.shipLandingPad.x,
+    z: planet.shipLandingPad.z,
+    radius: 2.35,
+    minY: shipY + 0.45,
+    maxY: shipY + 3.2,
+  });
+
   // Plataforma física sob a nave
   const padMesh = createApprovedModuleMesh('module_landing_pad');
   padMesh.position.set(planet.shipLandingPad.x, shipY - 0.05, planet.shipLandingPad.z);
   root.add(padMesh);
+  colliders.addCylinder({
+    id: 'landing-pad-deck',
+    tag: 'platform',
+    x: planet.shipLandingPad.x,
+    z: planet.shipLandingPad.z,
+    radius: 4.1,
+    minY: shipY - 0.6,
+    maxY: shipY + 0.12,
+    walkableTop: true,
+  });
 
-  // Portal de Glifos Estelar
+  // Portal de Glifos Estelar (pilares laterais sólidos deixando o vão central atravessável)
   const portalGroup = createApprovedModuleMesh('module_portal_gate');
   const pY = heightAt(planet.portalPosition.x, planet.portalPosition.z);
   portalGroup.position.set(planet.portalPosition.x, pY, planet.portalPosition.z);
   portalGroup.rotation.y = 0.45;
+  const pCos = Math.cos(0.45);
+  const pSin = Math.sin(0.45);
+  for (const side of [-1, 1]) {
+    colliders.addCylinder({
+      id: `portal-pillar-${side > 0 ? 'r' : 'l'}`,
+      tag: 'portal',
+      x: planet.portalPosition.x + side * 2.1 * pCos,
+      z: planet.portalPosition.z - side * 2.1 * pSin,
+      radius: 0.68,
+      minY: pY - 0.2,
+      maxY: pY + 5.2,
+    });
+  }
   portalGroup.userData.isPortalGate = true;
   portalGroup.userData.scannable = {
     scanned: false,
@@ -637,18 +996,33 @@ export function buildPlanetScene(
   scannableMeshes.push(portalGroup);
   animatedNodes.push(portalGroup);
 
-  // Flora Procedural com movimento ao vento
+  // Flora Procedural coerente com a biosfera (mundos estéreis ou gigantes gasosos não geram árvores)
   const foliageDensity = cngProfile?.foliageDensity ?? 1;
-  const floraCount = Math.max(10, Math.round(18 * foliageDensity));
+  const allowSurfaceFlora =
+    !isGasGiant &&
+    (planet.biosphere
+      ? planet.biosphere.lifeExists &&
+        planet.biosphere.species.some(
+          (s) => s.kind === 'planta' || s.kind === 'arvore' || s.kind === 'fungo',
+        )
+      : true);
+  const floraCount = allowSurfaceFlora
+    ? Math.max(6, Math.round((12 + (planet.biosphere?.biodiversityIndex ?? 0.6) * 12) * foliageDensity))
+    : 0;
   for (let i = 0; i < floraCount; i++) {
     const angle = (i / floraCount) * Math.PI * 2 + rng() * 0.4;
     const dist = 13 + rng() * 44;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     if (isMetropolis && (Math.abs(x) < 9 || Math.abs(z) < 9)) continue;
+    const fy = heightAt(x, z);
+    if (waterLevelY !== null && fy < waterLevelY + 0.15) continue;
 
-    const flora = buildCompositeFlora(rng, planet.palette.floraPrimary, planet.palette.crystalEmissive);
-    flora.position.set(x, heightAt(x, z), z);
+    const floraBuilt = buildCompositeFlora(rng, planet.palette.floraPrimary, planet.palette.crystalEmissive);
+    const flora = floraBuilt.group;
+    flora.position.set(x, fy, z);
+    const floraColliderId = `flora-${i}`;
+    flora.userData.colliderId = floraColliderId;
     const fName = `${FLORA_PREFIXES[(planet.seed + i) % FLORA_PREFIXES.length]} ${FLORA_SUFFIXES[(i * 3) % FLORA_SUFFIXES.length]}`;
     flora.userData.scannable = {
       scanned: false,
@@ -678,19 +1052,35 @@ export function buildPlanetScene(
     scannableMeshes.push(flora);
     minableMeshes.push(flora);
     swayNodes.push(flora);
+    colliders.addCylinder({
+      id: floraColliderId,
+      tag: 'flora',
+      layer: 'vegetation',
+      chunkKey: computeChunkKey(x, z),
+      x,
+      z,
+      radius: floraBuilt.trunkRadius,
+      minY: fy - 0.5,
+      maxY: fy + floraBuilt.totalHeight,
+    });
   }
 
-  // Depósitos Minerais
-  const mineralCount = Math.max(9, Math.round(14 * foliageDensity));
+  // Depósitos Minerais (exceto gigantes gasosos)
+  const mineralCount = isGasGiant ? 0 : Math.max(8, Math.round(14 * foliageDensity));
   for (let i = 0; i < mineralCount; i++) {
     const angle = (i / mineralCount) * Math.PI * 2 + 0.25 + rng() * 0.35;
     const dist = 11 + rng() * 42;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
     if (isMetropolis && (Math.abs(x) < 8 || Math.abs(z) < 8)) continue;
+    const my = heightAt(x, z);
+    if (waterLevelY !== null && my < waterLevelY + 0.05) continue;
 
-    const mineral = buildCompositeMineral(rng, planet.palette.crystalEmissive);
-    mineral.position.set(x, heightAt(x, z), z);
+    const mineralBuilt = buildCompositeMineral(rng, planet.palette.crystalEmissive, rockTex);
+    const mineral = mineralBuilt.group;
+    mineral.position.set(x, my, z);
+    const mineralColliderId = `mineral-${i}`;
+    mineral.userData.colliderId = mineralColliderId;
     const mName = `${MINERAL_PREFIXES[(planet.seed + i) % MINERAL_PREFIXES.length]}${MINERAL_SUFFIXES[(i + 2) % MINERAL_SUFFIXES.length]}`;
     const resId: ResourceId = i % 3 === 0 ? planet.resources.exotic : planet.resources.primary;
     mineral.userData.scannable = {
@@ -720,14 +1110,138 @@ export function buildPlanetScene(
     root.add(mineral);
     scannableMeshes.push(mineral);
     minableMeshes.push(mineral);
+    colliders.addCylinder({
+      id: mineralColliderId,
+      tag: 'mineral',
+      layer: 'solidObject',
+      chunkKey: computeChunkKey(x, z),
+      x,
+      z,
+      radius: mineralBuilt.boundRadius,
+      minY: my - 0.5,
+      maxY: my + mineralBuilt.totalHeight,
+    });
   }
 
-  // Fauna Procedural Articulada + 1º Organismo Nativo do Planeta 001
+  // Formações rochosas escarpadas (PBR estratificado) + colisores proporcionais + arcos de caverna
+  if (!isArchipelago && !isGasGiant) {
+    const outcropCount = isMetropolis ? 6 : 12;
+    for (let i = 0; i < outcropCount; i++) {
+      const ang = (i / outcropCount) * Math.PI * 2 + 0.18 + rng() * 0.25;
+      const dist = 22 + rng() * 54;
+      const rx = Math.cos(ang) * dist;
+      const rz = Math.sin(ang) * dist;
+      if (isMetropolis && (Math.abs(rx) < 15 || Math.abs(rz) < 15)) continue;
+      const ry = heightAt(rx, rz);
+      if (waterLevelY !== null && ry < waterLevelY + 0.1) continue;
+      const rockBuilt = buildRockOutcropGroup(rng, rockTex, planet.palette.groundAccent);
+      const outcrop = rockBuilt.group;
+      outcrop.position.set(rx, ry - 0.15, rz);
+      root.add(outcrop);
+      colliders.addCylinder({
+        id: `rock-${i}`,
+        tag: 'rock',
+        layer: 'solidObject',
+        chunkKey: computeChunkKey(rx, rz),
+        x: rx,
+        z: rz,
+        radius: rockBuilt.boundRadius,
+        minY: ry - 0.5,
+        maxY: ry + rockBuilt.totalHeight,
+      });
+    }
+
+    if (!isMetropolis) {
+      for (let c = 0; c < 2; c++) {
+        const ang = c === 0 ? 1.05 : -2.1;
+        const dist = 34 + c * 14;
+        const cx = Math.cos(ang) * dist;
+        const cz = Math.sin(ang) * dist;
+        const cy = heightAt(cx, cz);
+        if (waterLevelY !== null && cy < waterLevelY + 0.2) continue;
+        const rotY = ang + Math.PI * 0.5;
+        const cavern = buildCavernArchGroup(rockTex, planet.palette.groundAccent, planet.palette.crystalEmissive);
+        cavern.position.set(cx, cy - 0.15, cz);
+        cavern.rotation.y = rotY;
+        root.add(cavern);
+
+        const cosR = Math.cos(rotY);
+        const sinR = Math.sin(rotY);
+        for (const side of [-1, 1]) {
+          const lx = side * 2.9;
+          colliders.addBox({
+            id: `cavern-${c}-wall-${side > 0 ? 'r' : 'l'}`,
+            tag: 'cavern',
+            layer: 'solidObject',
+            chunkKey: computeChunkKey(cx, cz),
+            x: cx + lx * cosR,
+            z: cz - lx * sinR,
+            halfW: 1.05,
+            halfD: 3.6,
+            minY: cy - 0.4,
+            maxY: cy + 3.4,
+            rotationY: rotY,
+          });
+        }
+        colliders.addBox({
+          id: `cavern-${c}-roof`,
+          tag: 'cavern',
+          layer: 'solidObject',
+          chunkKey: computeChunkKey(cx, cz),
+          x: cx,
+          z: cz,
+          halfW: 4.1,
+          halfD: 3.8,
+          minY: cy + 3.05,
+          maxY: cy + 4.45,
+          rotationY: rotY,
+          walkableTop: true,
+        });
+      }
+    }
+  }
+
+  // Feixes volumétricos atmosféricos suaves alinhados à direção solar
+  const sunShaftGroup = new THREE.Group();
+  const shaftMat = new THREE.MeshBasicMaterial({
+    color: planet.palette.sunColor,
+    transparent: true,
+    opacity: 0.055,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  const sunDir = new THREE.Vector3(0.45, 0.36, -0.82).normalize();
+  const shaftQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sunDir);
+  for (let i = 0; i < 4; i++) {
+    const shaft = new THREE.Mesh(new THREE.ConeGeometry(8.5 + i * 2.2, 58, 16, 1, true), shaftMat);
+    shaft.position.set(-18 + i * 16, 22, -24 + (i % 2) * 14);
+    shaft.quaternion.copy(shaftQuat);
+    sunShaftGroup.add(shaft);
+  }
+  root.add(sunShaftGroup);
+
+  // Fauna Procedural Articulada coerente com a biosfera + 1º Organismo Nativo do Planeta 001
   const biomeFormUnlock = unlockFormForBiome(planet);
-  const creatureCount = planet.sentinelActivity === 'Agressivo' ? 6 : 5;
+  const allowBiologicalFauna =
+    !isGasGiant &&
+    (planet.biosphere
+      ? planet.biosphere.lifeExists &&
+        planet.biosphere.species.some((s) => s.kind === 'terrestre' || s.kind === 'voador' || s.kind === 'aquatico')
+      : true);
+  const creatureCount = allowBiologicalFauna
+    ? planet.sentinelActivity === 'Agressivo'
+      ? 6
+      : 5
+    : planet.sentinelActivity !== 'Passivo' && !isGasGiant
+      ? 1
+      : 0;
   for (let i = 0; i < creatureCount; i++) {
     const isNativeCatSpecimen = planet.id === 'planet-001' && i === 0;
-    const isSentinel = !isNativeCatSpecimen && i === creatureCount - 1 && planet.sentinelActivity !== 'Passivo';
+    const isSentinel =
+      !isNativeCatSpecimen &&
+      (!allowBiologicalFauna || (i === creatureCount - 1 && planet.sentinelActivity !== 'Passivo'));
     const ox = isNativeCatSpecimen ? 3.2 : (rng() - 0.5) * 34;
     const oz = isNativeCatSpecimen ? 7.2 : (rng() - 0.5) * 34;
     const builtCreature = buildCompositeCreature(
@@ -776,10 +1290,26 @@ export function buildPlanetScene(
       },
     } satisfies ScannableTargetData;
 
+    const creatureId = `creature-${i}`;
     root.add(group);
     scannableMeshes.push(group);
     animatedNodes.push(group);
+    if (!isSentinel) {
+      const cy = heightAt(ox, oz);
+      colliders.addCylinder({
+        id: creatureId,
+        tag: 'creature',
+        layer: 'creature',
+        chunkKey: computeChunkKey(ox, oz),
+        x: ox,
+        z: oz,
+        radius: 0.45,
+        minY: cy - 0.2,
+        maxY: cy + 1.15,
+      });
+    }
     creatures.push({
+      id: creatureId,
       group,
       originX: ox,
       originZ: oz,
@@ -853,11 +1383,45 @@ export function buildPlanetScene(
       if (renderedPlacementKeys.has(key)) continue;
       renderedPlacementKeys.add(key);
 
+      const py = heightAt(p.x, p.z);
       const mesh = createApprovedModuleMesh(p.assetId);
-      mesh.position.set(p.x, heightAt(p.x, p.z), p.z);
+      mesh.position.set(p.x, py, p.z);
       mesh.rotation.y = p.rotationY;
       placementsGroup.add(mesh);
       animatedNodes.push(mesh);
+
+      const spec = getModuleColliderSpecs(p.assetId);
+      const modId = `module-${key}`;
+      const chunkKey = computeChunkKey(p.x, p.z);
+      if (spec.shape === 'cylinder') {
+        colliders.addCylinder({
+          id: modId,
+          tag: spec.layer === 'terrain' ? 'platform' : 'module',
+          layer: spec.layer,
+          chunkKey,
+          x: p.x,
+          z: p.z,
+          radius: spec.radius ?? 1.5,
+          minY: py + spec.minYOffset,
+          maxY: py + spec.maxYOffset,
+          walkableTop: spec.walkableTop,
+        });
+      } else {
+        colliders.addBox({
+          id: modId,
+          tag: spec.layer === 'terrain' ? 'platform' : 'module',
+          layer: spec.layer,
+          chunkKey,
+          x: p.x,
+          z: p.z,
+          halfW: spec.halfW ?? 1.4,
+          halfD: spec.halfD ?? 1.2,
+          minY: py + spec.minYOffset,
+          maxY: py + spec.maxYOffset,
+          rotationY: p.rotationY,
+          walkableTop: spec.walkableTop,
+        });
+      }
     }
   };
 
@@ -870,6 +1434,12 @@ export function buildPlanetScene(
     portalTriggerMesh: portalGroup,
     creatures,
     hazardParticles,
+    colliders,
+    waterLevelY,
+    updateChunks(playerX: number, playerZ: number) {
+      chunkGrid?.update(playerX, playerZ);
+      colliders.updateChunkColliders(playerX, playerZ);
+    },
     heightAt,
     syncPlacements,
     update(dt: number, elapsed: number) {
@@ -890,7 +1460,7 @@ export function buildPlanetScene(
         waterCausticsTex.offset.y = (elapsed * 0.012) % 1;
       }
 
-      // Movimento articulado de fauna e sentinelas
+      // Movimento articulado de fauna e sentinelas com sincronização de colisor
       for (const c of creatures) {
         c.phase += dt * c.speed;
         const nx = c.originX + Math.cos(c.phase) * c.radius;
@@ -900,6 +1470,14 @@ export function buildPlanetScene(
         const groundY = heightAt(nx, nz);
         c.group.position.set(nx, groundY + (c.isSentinel ? Math.sin(elapsed * 3.2) * 0.22 : 0), nz);
         c.group.rotation.y = Math.atan2(dx, dz);
+        if (!c.isSentinel) {
+          colliders.updateColliderTransform(c.id, {
+            x: nx,
+            z: nz,
+            minY: groundY - 0.2,
+            maxY: groundY + 1.15,
+          });
+        }
 
         if (c.isSentinel && c.wings) {
           c.wings[0].rotation.z = 0.25 + Math.sin(elapsed * 5.2 + c.phase) * 0.16;
@@ -976,6 +1554,7 @@ export function buildPlanetScene(
       }
     },
     dispose() {
+      chunkGrid?.dispose();
       disposableTextures.forEach((tex) => tex.dispose());
       root.traverse((obj) => {
         const renderable = obj as THREE.Mesh | THREE.Points | THREE.Line;
@@ -985,6 +1564,9 @@ export function buildPlanetScene(
         mats.forEach((m) => {
           const std = m as THREE.MeshStandardMaterial;
           std.map?.dispose();
+          std.normalMap?.dispose();
+          std.roughnessMap?.dispose();
+          std.aoMap?.dispose();
           std.bumpMap?.dispose();
           std.dispose();
         });

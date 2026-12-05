@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Shuffle,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
 import type { UniverseGenealogyNode } from '../game/cosmology/mcrEngine';
 import type {
@@ -42,7 +43,12 @@ import {
 } from '../game/space/nasaAstrophysics';
 import {
   getShipTierTitle,
+  normalizeSpacecraftState,
+  SPACECRAFT_CLASS_CATALOG,
   TECH_TREE_CATALOG,
+  type FleetExpedition,
+  type FleetMissionKind,
+  type SpacecraftClassId,
   type SpacecraftState,
   type TechNodeDefinition,
 } from '../game/space/spacecraftSystem';
@@ -58,8 +64,13 @@ interface FleetPortalPanelProps {
   autonomous: AutonomousExpansionState;
   spacecraft: SpacecraftState;
   telemetry: TomasPlayerTelemetry;
+  fleetExpeditions?: FleetExpedition[];
+  onDispatchFleet?: (kind: FleetMissionKind) => void;
+  onClaimFleetExpedition?: (expeditionId: string) => void;
   onTakeoffToFlight: () => void;
   onRefuelShip: () => void;
+  onRepairShip?: () => void;
+  onSelectShipClass?: (shipClass: SpacecraftClassId) => void;
   onUnlockTech: (node: TechNodeDefinition) => void;
   onTravelToPlanet: (planet: PlanetDefinition, viaPortal: boolean) => void;
   onQuantumJump?: (rawCoordOrSeed: string, opts?: { toFlightOrbit?: boolean }) => void;
@@ -82,8 +93,13 @@ export function FleetPortalPanel({
   autonomous,
   spacecraft,
   telemetry,
+  fleetExpeditions = [],
+  onDispatchFleet,
+  onClaimFleetExpedition,
   onTakeoffToFlight,
   onRefuelShip,
+  onRepairShip,
+  onSelectShipClass,
   onUnlockTech,
   onTravelToPlanet,
   onQuantumJump,
@@ -94,6 +110,8 @@ export function FleetPortalPanel({
   onBurstAutonomous,
   onCloseTo3D,
 }: FleetPortalPanelProps) {
+  const normShip = normalizeSpacecraftState(spacecraft);
+  const activeShipClass = normShip.shipClass ?? 'explorer';
   const [dialed, setDialed] = useState<string>(activePlanet.glyphAddress);
   const [seed64Input, setSeed64Input] = useState<string>(activePlanet.seed64 ?? '');
   const [listFilter, setListFilter] = useState<'nasa' | 'saved' | 'sector'>('saved');
@@ -347,39 +365,60 @@ export function FleetPortalPanel({
 
             <div className="font-mono-tabular mt-3 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-5">
               <div className="rounded-md border border-slate-800 bg-slate-900/70 p-2">
-                <span className="text-[10px] text-slate-400">Universos Gerados</span>
+                <span className="text-[10px] text-slate-400">Universos / Big Bangs</span>
                 <div className="text-sm font-bold text-violet-300">
-                  {autonomous.totalUniversesExpanded}
+                  {autonomous.totalUniversesExpanded} / {autonomous.totalBigBangsGenerated ?? 0}
                 </div>
               </div>
               <div className="rounded-md border border-slate-800 bg-slate-900/70 p-2">
-                <span className="text-[10px] text-slate-400">Galáxias Mapeadas</span>
+                <span className="text-[10px] text-slate-400">Realidades / Galáxias</span>
                 <div className="text-sm font-bold text-sky-300">
-                  {autonomous.totalGalaxiesCharted}
+                  {autonomous.totalRealitiesGenerated ?? 1} / {autonomous.totalGalaxiesCharted}
                 </div>
               </div>
               <div className="rounded-md border border-slate-800 bg-slate-900/70 p-2">
-                <span className="text-[10px] text-slate-400">Sistemas Estelares</span>
+                <span className="text-[10px] text-slate-400">Sistemas Solar / Lunar</span>
                 <div className="text-sm font-bold text-cyan-300">
-                  {autonomous.totalSystemsGenerated}
+                  {autonomous.totalSystemsGenerated} / {autonomous.totalLunarSystemsGenerated ?? 0}
                 </div>
               </div>
               <div className="rounded-md border border-slate-800 bg-slate-900/70 p-2">
-                <span className="text-[10px] text-slate-400">Astros Profundos</span>
+                <span className="text-[10px] text-slate-400">Astros Profundos (9 tipos)</span>
                 <div className="text-sm font-bold text-amber-300">
                   {autonomous.totalAstrosGenerated}
                 </div>
               </div>
               <div className="rounded-md border border-slate-800 bg-slate-900/70 p-2">
-                <span className="text-[10px] text-slate-400">Mundos/Luas 2⁶⁴</span>
+                <span className="text-[10px] text-slate-400">Varredura 2⁶⁴ (24h/dia)</span>
                 <div className="text-sm font-bold text-emerald-300">
-                  {autonomous.totalWorldsGenerated}
+                  {(autonomous.trillionPossibilitiesScanned ?? 0).toLocaleString('pt-BR')} trilhões
                 </div>
               </div>
             </div>
 
+            <div className="font-mono-tabular mt-2 grid grid-cols-2 gap-2 text-[11px] text-slate-300 sm:grid-cols-6">
+              <div className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+                Bur. Negros: <span className="text-amber-300">{autonomous.totalBlackHolesGenerated ?? 0}</span>
+              </div>
+              <div className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+                Bur. Brancos: <span className="text-sky-200">{autonomous.totalWhiteHolesGenerated ?? 0}</span>
+              </div>
+              <div className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+                Quasares: <span className="text-violet-300">{autonomous.totalQuasarsGenerated ?? 0}</span>
+              </div>
+              <div className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+                Constelações: <span className="text-yellow-300">{autonomous.totalConstellationsGenerated ?? 0}</span>
+              </div>
+              <div className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+                Cometas: <span className="text-cyan-300">{autonomous.totalCometsGenerated ?? 0}</span>
+              </div>
+              <div className="rounded border border-slate-800/80 bg-slate-900/50 px-2 py-1">
+                Meteoros: <span className="text-orange-300">{autonomous.totalMeteorsGenerated ?? 0}</span>
+              </div>
+            </div>
+
             <p className="mt-2.5 truncate text-xs text-slate-300">
-              Último evento: <span className="text-emerald-300">{autonomous.lastEventSummary}</span>
+              Último evento 24/7: <span className="text-emerald-300">{autonomous.lastEventSummary}</span>
             </p>
 
             {autonomous.recentFrontier.length > 0 && (
@@ -827,7 +866,13 @@ export function FleetPortalPanel({
                   {spacecraft.shipName}
                 </h2>
               </div>
-              <div className="font-mono-tabular flex flex-wrap items-center gap-5 text-sm text-slate-200">
+              <div className="font-mono-tabular flex flex-wrap items-center gap-4 text-sm text-slate-200">
+                <div>
+                  <span className="text-xs text-slate-400">Casco / Escudos</span>
+                  <div className="font-semibold text-emerald-300">
+                    {Math.round(normShip.hullIntegrity)}% · {Math.round(normShip.shieldsPct ?? 100)}%
+                  </div>
+                </div>
                 <div>
                   <span className="text-xs text-slate-400">Combustível</span>
                   <div className="font-semibold text-sky-300">
@@ -841,13 +886,55 @@ export function FleetPortalPanel({
                 <button
                   type="button"
                   onClick={onRefuelShip}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
                 >
                   <Fuel className="h-3.5 w-3.5 text-amber-400" />
                   Abastecer (15 C · 10 Na)
                 </button>
+                {onRepairShip && (
+                  <button
+                    type="button"
+                    onClick={onRepairShip}
+                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    <Wrench className="h-3.5 w-3.5 text-emerald-300" />
+                    Reparar (15 Fe)
+                  </button>
+                )}
               </div>
             </div>
+
+            {onSelectShipClass && (
+              <div className="grid grid-cols-1 gap-2.5 border-t border-slate-800/80 pt-3 sm:grid-cols-3">
+                {(['explorer', 'heavy', 'scientific'] as const).map((cls) => {
+                  const spec = SPACECRAFT_CLASS_CATALOG[cls];
+                  const selected = activeShipClass === cls;
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() => onSelectShipClass(cls)}
+                      className={`rounded-lg border p-3 text-left transition-colors ${
+                        selected
+                          ? 'border-sky-400 bg-sky-950/35'
+                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-bold text-slate-100">{spec.label}</span>
+                        <span className="font-mono-tabular text-[10px] text-sky-300">
+                          {selected ? '● Ativa' : `${Math.round(spec.dryMassKg / 1000)}t`}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-slate-400">{spec.roleSummary}</p>
+                      <p className="font-mono-tabular mt-1.5 text-[10px] text-slate-300">
+                        Blindagem {Math.round(spec.armorRating * 100)}% · Tmax {Math.round(spec.thermalShieldLimitK - 273.15)}°C · Rad {Math.round(spec.radiationProtection * 100)}%
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="font-mono-tabular grid grid-cols-2 gap-3 border-t border-slate-800/80 pt-3 text-xs sm:grid-cols-5">
               <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
@@ -933,6 +1020,82 @@ export function FleetPortalPanel({
               );
             })}
           </div>
+          {/* Frota Autônoma Cowila (Fase 5.1) */}
+          {onDispatchFleet && (
+            <div className="space-y-3 rounded-xl border border-slate-800 bg-[#0d1424] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-100">
+                    Frota Autônoma Cowila (Expedições Paralelas · Fase 5.1)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Despache fragatas para mapear o espaço 2⁶⁴, minerar cinturões ou calibrar telemetria NASA DSN.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onDispatchFleet('recon-64')}
+                    className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    + Reconhecimento 2⁶⁴
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDispatchFleet('mining-belt')}
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    + Mineração Cinturão
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDispatchFleet('telemetry-nasa')}
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    + Telemetria NASA
+                  </button>
+                </div>
+              </div>
+
+              {fleetExpeditions.length > 0 && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {fleetExpeditions.map((exp) => {
+                    const ready = Date.now() >= exp.startedAt + exp.durationMs;
+                    return (
+                      <div
+                        key={exp.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-100">{exp.vesselName}</p>
+                          <p className="truncate text-[11px] text-slate-400">{exp.targetName}</p>
+                          <p className="font-mono-tabular mt-0.5 text-[10px] text-emerald-300">
+                            +{exp.rewardCredits} Cr · +{exp.rewardNanites} Na · +{exp.rewardAmount} {exp.rewardResource}
+                          </p>
+                        </div>
+                        {onClaimFleetExpedition && (
+                          <button
+                            type="button"
+                            disabled={!ready || exp.claimed}
+                            onClick={() => onClaimFleetExpedition(exp.id)}
+                            className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold shrink-0 ${
+                              exp.claimed
+                                ? 'bg-slate-800 text-slate-500'
+                                : ready
+                                  ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                                  : 'border border-slate-700 bg-slate-900 text-amber-300'
+                            }`}
+                          >
+                            {exp.claimed ? 'Coletada' : ready ? 'Coletar' : 'Em Rota'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       </div>
     </div>

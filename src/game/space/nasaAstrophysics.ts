@@ -31,6 +31,8 @@ import {
   computeHabitableZoneAu,
   computeOrbitSummaryMetrics,
 } from './keplerianPhysics';
+import { enrichPlanetWithCausalScience } from '../planet/planetAssembler';
+import { generateStarProfile } from '../universe/starGenerator';
 import type { SpacecraftState } from './spacecraftSystem';
 
 export interface NasaSystemSpec {
@@ -982,10 +984,16 @@ export function buildNasaRealSystems(
         parentPlanetName: b.parentPlanetName,
       };
       systemPlanets.push(planet);
-      allPlanets.push(planet);
+    });
+    const starProfile = generateStarProfile(sysSeed64, {
+      spectralClass: sysSpec.spectralClass,
+      massSolar: sysSpec.stellarMassSolar,
+      luminositySolar: sysSpec.stellarLuminosityLsun,
+      effectiveTempK: sysSpec.spectralTempK,
+      starColorHex: sysSpec.starColor,
     });
 
-    systems.push({
+    const sysObj: StarSystemDefinition = {
       id: sysSpec.id,
       galaxyId: galaxyIdentity.id,
       universeLayer: 'nasa-real',
@@ -1001,12 +1009,22 @@ export function buildNasaRealSystems(
       economyTier: 'Próspera',
       conflictLevel: 'Tranquilo',
       dominantFaction: sysSpec.dominantFaction,
-      planets: systemPlanets,
+      planets: [],
       warpDistanceLy: sysSpec.warpDistanceLy,
       stellarLuminosityLsun: sysSpec.stellarLuminosityLsun,
       habitableZoneAu: computeHabitableZoneAu(sysSpec.stellarLuminosityLsun),
       distanceFromEarthLy: sysSpec.distanceFromEarthLy,
-    });
+      starProfile,
+      lunarSystemSignature: `${starProfile.orbitArchitectureLabel} · ${starProfile.lunarArchitectureLabel}`,
+    };
+
+    for (const rawP of systemPlanets) {
+      const enriched = enrichPlanetWithCausalScience(rawP, sysObj);
+      sysObj.planets.push(enriched);
+      allPlanets.push(enriched);
+    }
+
+    systems.push(sysObj);
   });
 
   return { systems, planets: allPlanets };

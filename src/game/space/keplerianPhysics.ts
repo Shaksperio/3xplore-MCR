@@ -11,7 +11,7 @@
  * - Calcula Zona Habitável Estelar (Kopparapu et al.) e equilíbrio radiativo planetário.
  */
 
-import type { KeplerianElements } from './contracts';
+import type { KeplerianElements } from '../expansion/contracts';
 
 /** Timestamp Unix (ms) da Época padrão J2000.0 (1 de janeiro de 2000, 12:00:00 UTC). */
 export const J2000_EPOCH_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -157,6 +157,59 @@ export function sampleKeplerianOrbitCurve(
     pts.push({ x: st.x, y: st.y, z: st.z });
   }
   return pts;
+}
+
+/** Constante solar a 1 UA para 1 L☉ (W/m²). */
+export const SOLAR_CONSTANT_WM2 = 1361;
+/** Constante de Stefan-Boltzmann σ (W·m⁻²·K⁻⁴). */
+export const STEFAN_BOLTZMANN = 5.670_374_419e-8;
+
+/**
+ * Fluxo estelar incidente F = L / (4πr²) normalizado à constante solar da Terra (1361 W/m² a 1 UA e 1 L☉).
+ */
+export function computeStellarFluxAtAu(luminositySolar: number, distanceAu: number): number {
+  const L = Math.max(0.0001, luminositySolar);
+  const r = Math.max(0.015, distanceAu);
+  return (SOLAR_CONSTANT_WM2 * L) / (r * r);
+}
+
+/**
+ * Insolação média relativa à Terra em órbita elíptica:
+ * S_rel = (L / L☉) / ((a / AU)² · sqrt(1 - e²))
+ */
+export function computeEllipticalRelativeInsolation(
+  luminositySolar: number,
+  semiMajorAxisAu: number,
+  eccentricity: number,
+): number {
+  const L = Math.max(0.0001, luminositySolar);
+  const a = Math.max(0.015, semiMajorAxisAu);
+  const e = Math.max(0, Math.min(0.95, eccentricity));
+  return L / (a * a * Math.sqrt(Math.max(0.05, 1 - e * e)));
+}
+
+/**
+ * Temperatura de equilíbrio radiativo (Kelvin):
+ * T_eq = ((1 - A) · F / (4σ))^(1/4)
+ */
+export function computeRadiativeEquilibriumTempK(fluxWm2: number, bondAlbedo: number): number {
+  const albedo = Math.max(0.02, Math.min(0.92, bondAlbedo));
+  const f = Math.max(0.05, fluxWm2);
+  return Math.pow(((1 - albedo) * f) / (4 * STEFAN_BOLTZMANN), 0.25);
+}
+
+/**
+ * Variação sazonal simplificada por inclinação axial e anomalia verdadeira orbital.
+ */
+export function evaluateSeasonalInsolationDeltaC(
+  axialTiltDeg: number,
+  trueAnomalyDeg: number,
+  latitudeDeg: number,
+): number {
+  const tiltRad = Math.min(85, Math.abs(axialTiltDeg)) * DEG_TO_RAD;
+  const seasonPhase = Math.sin(trueAnomalyDeg * DEG_TO_RAD);
+  const latFactor = Math.sin(Math.min(88, Math.abs(latitudeDeg)) * DEG_TO_RAD);
+  return Number((Math.sin(tiltRad) * seasonPhase * (14 + 28 * latFactor)).toFixed(1));
 }
 
 /**

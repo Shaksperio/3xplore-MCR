@@ -26,7 +26,199 @@ export type WeatherState =
   | 'acid_warning'
   | 'acid_rain';
 
-export type StarSpectralClass = 'G2 Yellow' | 'K5 Amber' | 'E8 Emerald' | 'O1 Blue';
+export type StarSpectralClass =
+  | 'M5 Red Dwarf'
+  | 'K5 Amber'
+  | 'G2 Yellow'
+  | 'F4 White-Gold'
+  | 'E8 Emerald'
+  | 'A2 Blue-White'
+  | 'O1 Blue'
+  | 'M2 Red Giant';
+
+export type StarEvolutionStage =
+  | 'Pré-Sequência'
+  | 'Sequência Principal'
+  | 'Subgigante'
+  | 'Gigante Vermelha'
+  | 'Anã Branca';
+
+export interface StarProfile {
+  spectralCode: string;
+  spectralClass: StarSpectralClass;
+  massSolar: number;
+  luminositySolar: number;
+  effectiveTempK: number;
+  radiusSolar: number;
+  ageGyr: number;
+  evolutionStage: StarEvolutionStage;
+  flareActivityIndex: number; // 0..1
+  isBinary: boolean;
+  companionSpectral?: string;
+  companionLuminositySolar?: number;
+  starColorHex: number;
+  orbitArchitectureLabel: string;
+  lunarArchitectureLabel: string;
+}
+
+export type PlanetInternalComposition =
+  | 'Ferro-Silicato'
+  | 'Basalto-Metálico'
+  | 'Oceânico-Volátil'
+  | 'Criogênico-Gelo'
+  | 'Gigante H₂/He';
+
+export interface PlanetPhysicalProfile {
+  massEarth: number;
+  radiusEarth: number;
+  densityGcm3: number;
+  gravityG: number;
+  escapeVelocityKms: number;
+  rotationPeriodHours: number;
+  axialTiltDeg: number;
+  tidallyLocked: boolean;
+  magneticFieldGauss: number;
+  internalComposition: PlanetInternalComposition;
+  geologicalActivity: number; // 0..1
+  isGasGiant: boolean;
+}
+
+export interface AtmosphereGasMix {
+  nitrogen: number;
+  oxygen: number;
+  co2: number;
+  methane: number;
+  waterVapor: number;
+  hydrogen: number;
+  helium: number;
+}
+
+export type AtmosphereRetentionStatus =
+  | 'Densa Retida'
+  | 'Moderada Estável'
+  | 'Rarefeita / Parcial'
+  | 'Erodida por Vento Estelar'
+  | 'Vácuo / Traço';
+
+export interface AtmosphereProfile {
+  gases: AtmosphereGasMix;
+  pressureBar: number;
+  airDensityKgM3: number;
+  greenhouseDeltaK: number;
+  retentionScore: number; // 0..1
+  retentionStatus: AtmosphereRetentionStatus;
+  radiationShieldingPct: number;
+  cloudCoverPct: number;
+  windSpeedKmh: number;
+  precipitationKind: 'Nenhuma' | 'Chuva Líquida' | 'Neve / Cristais' | 'Chuva Ácida' | 'Chuva de Metano' | 'Tempestade de Amônia';
+  stormIntensityPct: number;
+  skyTopHex: number;
+  skyHorizonHex: number;
+  fogColorHex: number;
+  dominantGasLabel: string;
+}
+
+export interface RegionalClimateBand {
+  region: 'Equador' | 'Temperada' | 'Polar';
+  minC: number;
+  meanC: number;
+  maxC: number;
+}
+
+export interface ClimateProfile {
+  stellarFluxWm2: number;
+  relativeInsolationEarth: number;
+  bondAlbedo: number;
+  equilibriumTempK: number;
+  surfaceMeanTempK: number;
+  surfaceMeanTempC: number;
+  surfaceMinTempC: number;
+  surfaceMaxTempC: number;
+  seasonalSwingC: number;
+  humidityPct: number;
+  climateZoneLabel: string;
+  regionalBands: RegionalClimateBand[];
+}
+
+export interface GeologyHydrologyProfile {
+  liquidWaterPossible: boolean;
+  oceanCoveragePct: number;
+  iceCoveragePct: number;
+  continentCount: number;
+  tectonicIndex: number; // 0..1
+  volcanismIndex: number; // 0..1
+  craterDensity: number; // 0..1
+  canyonDepthKm: number;
+  caveNetworkRichness: number; // 0..1
+  riverBasinCount: number;
+  glacierCoveragePct: number;
+  dominantTerrainFeature: string;
+  liquidPhaseNote: string;
+}
+
+export type BiosphereSpeciesKind =
+  | 'planta'
+  | 'arvore'
+  | 'fungo'
+  | 'terrestre'
+  | 'voador'
+  | 'aquatico'
+  | 'subterraneo'
+  | 'extremofilo';
+
+export interface ProceduralSpeciesEntry {
+  id: string;
+  name: string;
+  kind: BiosphereSpeciesKind;
+  habitat: string;
+  diet: string;
+  tempRangeC: [number, number];
+  waterNeed: 'Nenhuma' | 'Baixa' | 'Moderada' | 'Total (Aquática)';
+  adaptation: string;
+}
+
+export interface BiosphereProfile {
+  inHabitableZone: boolean;
+  habitableZoneStatus: 'Zona Quente (Interna)' | 'Zona Habitável' | 'Zona Fria (Externa)';
+  habitabilityScore: number; // 0..100
+  lifeProbability: number; // 0..1
+  lifeExists: boolean;
+  biodiversityIndex: number; // 0..1
+  species: ProceduralSpeciesEntry[];
+  limitingFactors: string[];
+}
+
+export type CivilizationFacilityKind =
+  | 'povoado'
+  | 'cidade'
+  | 'base-cientifica'
+  | 'estacao-mineracao'
+  | 'ruinas-antigas'
+  | 'instalacao-tecnologica'
+  | 'transporte-orbital'
+  | 'infraestrutura-subterranea';
+
+export interface CivilizationProfile {
+  hasCivilization: boolean;
+  hasIntelligentLife: boolean;
+  settlementType: string;
+  developmentReason: string;
+  facilities: CivilizationFacilityKind[];
+  techTier: number;
+}
+
+export interface ScientificValidationCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ScientificValidationReport {
+  passed: boolean;
+  checks: ScientificValidationCheck[];
+  warnings: string[];
+}
 
 export type EconomyType = 'Mercantil' | 'Extração' | 'Científica' | 'Manufatura';
 export type EconomyTier = 'Baixa' | 'Média' | 'Próspera';
@@ -145,6 +337,15 @@ export interface PlanetDefinition {
   parentPlanetName?: string;
   isCanonicalTomasWorld?: boolean;
   isProcedural64?: boolean;
+  /** Perfis acoplados de simulação astronômica, física, atmosfera, clima, geologia e biosfera. */
+  starProfile?: StarProfile;
+  physical?: PlanetPhysicalProfile;
+  atmosphere?: AtmosphereProfile;
+  climate?: ClimateProfile;
+  geology?: GeologyHydrologyProfile;
+  biosphere?: BiosphereProfile;
+  civilizationProfile?: CivilizationProfile;
+  scientificValidation?: ScientificValidationReport;
 }
 
 export interface KeplerianElements {
@@ -190,6 +391,8 @@ export interface StarSystemDefinition {
   habitableZoneAu?: { inner: number; outer: number };
   distanceFromEarthLy?: number;
   isProcedural64?: boolean;
+  starProfile?: StarProfile;
+  lunarSystemSignature?: string;
 }
 
 export type DiscoveryKind = 'flora' | 'mineral' | 'fauna' | 'landmark' | 'phenomenon';
@@ -259,6 +462,10 @@ export interface WorldReturnAnchor {
 export type AutonomousAstroKind =
   | 'quasar'
   | 'black-hole'
+  | 'white-hole'
+  | 'constellation'
+  | 'comet'
+  | 'meteor'
   | 'nebula'
   | 'pulsar'
   | 'asteroid-belt';
@@ -274,6 +481,17 @@ export interface AutonomousAstroRecord {
   colorHex: number;
   luminositySolar: number;
   discoveredAt: number;
+  /** Deslocamentos locais 3D das estrelas que compõem constelações procedurais. */
+  constellationStars?: Array<{ x: number; y: number; z: number }>;
+}
+
+export type GovernanceLaw = 'cientifica' | 'expansao' | 'ecologica';
+
+export interface CombatLogStats {
+  battlesWon: number;
+  peacefulPacifications: number;
+  retreats: number;
+  lastEnemyName?: string;
 }
 
 export type DeepSpaceCategory =
@@ -367,6 +585,20 @@ export interface AutonomousExpansionState {
   recentFrontier: AutonomousFrontierRecord[];
   recentAstros: AutonomousAstroRecord[];
   lastEventSummary: string;
+  /** Timestamp do último ciclo 24/7 (permite catch-up contínuo ao retomar sessão). */
+  lastTickTimestampMs?: number;
+  totalLunarSystemsGenerated?: number;
+  totalRealitiesGenerated?: number;
+  totalBigBangsGenerated?: number;
+  totalBlackHolesGenerated?: number;
+  totalWhiteHolesGenerated?: number;
+  totalQuasarsGenerated?: number;
+  totalConstellationsGenerated?: number;
+  totalCometsGenerated?: number;
+  totalMeteorsGenerated?: number;
+  /** Quantidade acumulada (em trilhões) de possibilidades de mundos/realidades varridas no espaço 2^64. */
+  trillionPossibilitiesScanned?: number;
+  workerActive?: boolean;
 }
 
 export interface WorldTravelSaveState {

@@ -3,6 +3,7 @@ import type {
   CivilizationEra,
   ConstructionModule,
   ConstructionProject,
+  GovernanceLaw,
   PlanetDefinition,
   ReadyConstructionPlacement,
   ResourceId,
@@ -37,6 +38,7 @@ export interface WorldSocietyState {
   projects: ConstructionProject[];
   placements: ReadyConstructionPlacement[];
   eventLog: Array<{ tick: number; summary: string }>;
+  governanceLaw?: GovernanceLaw;
 }
 
 const PROFESSION_NAMES: Record<AgentProfession, string> = {
@@ -161,6 +163,7 @@ export function createInitialWorldSociety(planet: PlanetDefinition): WorldSociet
         summary: `Posto inicial Cowila ativo em ${planet.name} (${starterPlacements.length} módulos aprovados).`,
       },
     ],
+    governanceLaw: 'cientifica',
   };
 }
 
@@ -315,21 +318,23 @@ export function advanceWorldSocietyTicks(
   for (let step = 0; step < safeTicks; step++) {
     nextTick += 1;
 
-    // Produção determinística por profissão
+    // Produção determinística por profissão (com modificador da Lei de Governança Cowila)
+    const law = state.governanceLaw ?? 'cientifica';
+    const prodMult = law === 'expansao' ? 2 : 1;
     for (const r of residents) {
       if (r.suspended) continue;
       if (r.profession === 'miner') {
-        stockpile[planet.resources.primary] = (stockpile[planet.resources.primary] ?? 0) + 1;
+        stockpile[planet.resources.primary] = (stockpile[planet.resources.primary] ?? 0) + prodMult;
       } else if (r.profession === 'farmer') {
-        stockpile.oxygen = (stockpile.oxygen ?? 0) + 1;
+        stockpile.oxygen = (stockpile.oxygen ?? 0) + (law === 'ecologica' ? 2 : 1);
         stockpile.carbon = (stockpile.carbon ?? 0) + 1;
       } else if (r.profession === 'lumberjack') {
-        stockpile.wood = (stockpile.wood ?? 0) + 1;
+        stockpile.wood = (stockpile.wood ?? 0) + prodMult;
       } else if (r.profession === 'carpenter' && (stockpile.wood ?? 0) >= 1) {
         stockpile.wood -= 1;
         stockpile.planks = (stockpile.planks ?? 0) + 1;
       } else if (r.profession === 'merchant' && nextTick % 4 === 0) {
-        stockpile[planet.resources.exotic] = (stockpile[planet.resources.exotic] ?? 0) + 1;
+        stockpile[planet.resources.exotic] = (stockpile[planet.resources.exotic] ?? 0) + (law === 'cientifica' ? 2 : 1);
       }
     }
 
@@ -461,3 +466,146 @@ export function buildWorldContentPackage(
     },
   };
 }
+
+export interface PlanetMarketQuote {
+  resource: ResourceId;
+  label: string;
+  buyPrice: number;
+  sellPrice: number;
+  demandTag: 'Alta' | 'Normal' | 'Excedente';
+}
+
+const RESOURCE_BASE_PRICES: Record<ResourceId, { label: string; base: number }> = {
+  ferrite: { label: 'Ferrita', base: 14 },
+  carbon: { label: 'Carbono', base: 12 },
+  crystal: { label: 'Cristal Puro', base: 38 },
+  chromatic: { label: 'Metal Cromático', base: 52 },
+  oxygen: { label: 'Oxigênio', base: 16 },
+  sodium: { label: 'Sódio', base: 18 },
+  wood: { label: 'Madeira', base: 11 },
+  stone: { label: 'Rocha Mineral', base: 13 },
+  planks: { label: 'Pranchas', base: 24 },
+};
+
+export function computePlanetMarketPrices(
+  planet: PlanetDefinition,
+  era: CivilizationEra,
+): PlanetMarketQuote[] {
+  const eraMod = era === 'Ascendida' ? 1.2 : era === 'Metrópole' ? 1.12 : era === 'Colônia' ? 1.05 : 1.0;
+  return (Object.keys(RESOURCE_BASE_PRICES) as ResourceId[]).map((res) => {
+    const info = RESOURCE_BASE_PRICES[res];
+    let supplyFactor = 1.0;
+    let demandTag: PlanetMarketQuote['demandTag'] = 'Normal';
+    if (res === planet.resources.primary) {
+      supplyFactor = 0.72;
+      demandTag = 'Excedente';
+    } else if (res === planet.resources.exotic) {
+      supplyFactor = 1.38;
+      demandTag = 'Alta';
+    } else if (res === 'oxygen' && planet.toxicityLevel > 0.4) {
+      supplyFactor = 1.45;
+      demandTag = 'Alta';
+    }
+    const sellPrice = Math.max(4, Math.round(info.base * supplyFactor * eraMod));
+    const buyPrice = Math.max(sellPrice + 3, Math.round(sellPrice * 1.28));
+    return {
+      resource: res,
+      label: info.label,
+      buyPrice,
+      sellPrice,
+      demandTag,
+    };
+  });
+}
+
+export function executeMarketTrade(params: {
+  action: 'buy' | 'sell';
+  resource: ResourceId;
+  amount: number;
+  quote: PlanetMarketQuote;
+  credits: number;
+  inventory: Record<ResourceId, number>;
+}): { ok: boolean; nextCredits: number; nextInventory: Record<ResourceId, number>; summary: string } {
+  const { action, resource, amount, quote, credits, inventory } = params;
+  const qty = Math.max(1, Math.floor(amount));
+  if (action === 'buy') {
+    const totalCost = quote.buyPrice * qty;
+    if (credits < totalCost) {
+      return {
+        ok: false,
+        nextCredits: credits,
+        nextInventory: inventory,
+        summary: `Créditos insuficientes (${totalCost} Cr necessários).`,
+      };
+    }
+    return {
+      ok: true,
+      nextCredits: credits - totalCost,
+      nextInventory: { ...inventory, [resource]: (inventory[resource] ?? 0) + qty },
+      summary: `Comprado ${qty}× ${quote.label} por ${totalCost} Cr.`,
+    };
+  }
+  const owned = inventory[resource] ?? 0;
+  if (owned < qty) {
+    return {
+      ok: false,
+      nextCredits: credits,
+      nextInventory: inventory,
+      summary: `Estoque insuficiente de ${quote.label} para venda.`,
+    };
+  }
+  const revenue = quote.sellPrice * qty;
+  return {
+    ok: true,
+    nextCredits: credits + revenue,
+    nextInventory: { ...inventory, [resource]: owned - qty },
+    summary: `Vendido ${qty}× ${quote.label} por +${revenue} Cr.`,
+  };
+}
+
+export function setSocietyGovernanceLaw(
+  state: WorldSocietyState,
+  law: GovernanceLaw,
+): WorldSocietyState {
+  const lawLabels: Record<GovernanceLaw, string> = {
+    cientifica: 'Lei Científica (+pesquisa e refino exótico)',
+    expansao: 'Lei de Expansão (+produção industrial de base)',
+    ecologica: 'Lei Ecológica (+equilíbrio trófico e biodomos)',
+  };
+  const loyaltyDelta = law === 'ecologica' ? 3 : law === 'cientifica' ? 2 : -1;
+  return {
+    ...state,
+    governanceLaw: law,
+    residents: state.residents.map((r) => ({
+      ...r,
+      loyalty: Math.max(35, Math.min(100, r.loyalty + loyaltyDelta)),
+    })),
+    eventLog: [
+      {
+        tick: state.tick,
+        summary: `Diretriz da Sociedade Cowila alterada para ${lawLabels[law]}.`,
+      },
+      ...state.eventLog.slice(0, 15),
+    ],
+  };
+}
+
+export function generateCowilaCrewReport(
+  state: WorldSocietyState,
+  planet: PlanetDefinition,
+): string {
+  const activeProj = state.projects.find((p) => p.status === 'active');
+  const netPower = state.powerGenerated - state.powerConsumed;
+  const law = state.governanceLaw ?? 'cientifica';
+  const lawText =
+    law === 'ecologica'
+      ? 'priorizando simbiose ecológica'
+      : law === 'expansao'
+        ? 'acelerando obras industriais'
+        : 'focada em pesquisa científica';
+  if (activeProj) {
+    return `Eng. Lyra reporta ${activeProj.completedTasks}/${activeProj.taskIds.length} etapas em "${activeProj.name}" (${lawText}; saldo energético ${netPower >= 0 ? `+${netPower}` : netPower} kW em ${planet.name}).`;
+  }
+  return `Fiscal Cowila informa ${state.placements.length} módulos ativos em ${planet.name} · ${state.residents.length} residentes operacionais (${lawText}).`;
+}
+
