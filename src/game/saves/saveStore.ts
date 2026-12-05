@@ -14,8 +14,10 @@ import type {
 } from '../expansion/contracts';
 import type { WorldSocietyState } from '../expansion/cowilaCosmicPlanner';
 import type { PlanetEcologyState } from '../ecology/ecologyEngine';
+import type { CharacterProfile } from '../characters/core/characterTypes';
+import { normalizeAndValidateCharacter } from '../characters/creator/characterCreator';
 import type { OpeningProgress } from '../opening/openingFlow';
-import type { CngMode } from '../rendering/cng';
+import type { AaaGraphicsSettings, CngMode } from '../rendering/cng';
 import {
   normalizeSpacecraftState,
   type FleetExpedition,
@@ -41,6 +43,10 @@ export interface FullGameSavePayload {
   ecologyByWorld?: Record<string, PlanetEcologyState>;
   fleetExpeditions?: FleetExpedition[];
   combatStats?: CombatLogStats;
+  characterProfile?: CharacterProfile;
+  savedCharacters?: CharacterProfile[];
+  unlockedCharacterIds?: string[];
+  aaaGraphics?: AaaGraphicsSettings;
 }
 
 /**
@@ -185,6 +191,25 @@ export function migrateSavePayload(
       obj.combatStats && typeof obj.combatStats === 'object'
         ? (obj.combatStats as CombatLogStats)
         : defaults.combatStats,
+    characterProfile:
+      obj.characterProfile && typeof obj.characterProfile === 'object'
+        ? normalizeAndValidateCharacter(obj.characterProfile as CharacterProfile).profile
+        : defaults.characterProfile,
+    savedCharacters: Array.isArray(obj.savedCharacters)
+      ? (obj.savedCharacters as CharacterProfile[])
+          .slice(0, 24)
+          .map((c) => normalizeAndValidateCharacter(c).profile)
+      : defaults.savedCharacters,
+    unlockedCharacterIds: Array.isArray(obj.unlockedCharacterIds)
+      ? Array.from(new Set(obj.unlockedCharacterIds.map((id) => String(id))))
+      : defaults.unlockedCharacterIds,
+    aaaGraphics:
+      obj.aaaGraphics && typeof obj.aaaGraphics === 'object'
+        ? {
+            ...(defaults.aaaGraphics ?? {}),
+            ...(obj.aaaGraphics as Partial<AaaGraphicsSettings>),
+          } as AaaGraphicsSettings
+        : defaults.aaaGraphics,
   };
 }
 

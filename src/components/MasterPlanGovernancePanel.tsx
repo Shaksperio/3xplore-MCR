@@ -4,17 +4,26 @@ import {
   MCR_EQUATION_RECONCILIATIONS,
   type McrCosmologyState,
 } from '../game/cosmology/mcrEngine';
-import type { CngMode, GraphicsCapabilities, GraphicsProfile } from '../game/rendering/cng';
+import type { ArtStylePreset } from '../game/characters/core/characterTypes';
+import type {
+  AaaGraphicsSettings,
+  CngMode,
+  GraphicsCapabilities,
+  GraphicsProfile,
+  GraphicsQualityPreset,
+} from '../game/rendering/cng';
 
 interface MasterPlanGovernancePanelProps {
   cngMode: CngMode;
   cngProfile: GraphicsProfile;
+  aaaGraphics?: AaaGraphicsSettings;
   capabilities: GraphicsCapabilities;
   fps: number;
   frameTimeMs: number;
   lastSavedAt: number | null;
   mcr?: McrCosmologyState;
   onChangeCngMode: (mode: CngMode) => void;
+  onChangeAaaGraphics?: (next: AaaGraphicsSettings) => void;
   onSaveNow: () => void;
   onExportSaveJson?: () => string;
   onImportSaveJson?: (jsonText: string) => boolean;
@@ -109,12 +118,14 @@ const CONSOLIDATED_GOVERNANCE_MD = `# Consolidação Oficial — Tomas Vagabundo
 export function MasterPlanGovernancePanel({
   cngMode,
   cngProfile,
+  aaaGraphics,
   capabilities,
   fps,
   frameTimeMs,
   lastSavedAt,
   mcr,
   onChangeCngMode,
+  onChangeAaaGraphics,
   onSaveNow,
   onExportSaveJson,
   onImportSaveJson,
@@ -202,13 +213,93 @@ export function MasterPlanGovernancePanel({
             </div>
 
             <div className="font-mono-tabular grid grid-cols-2 gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs text-slate-300 sm:grid-cols-3">
-              <div>Tier Ativo: {cngProfile.activeTier}</div>
-              <div>PixelRatio Cap: {cngProfile.pixelRatioCap}x</div>
-              <div>Sombras PBR: {cngProfile.shadows ? 'Ativas' : 'Desativadas'}</div>
-              <div>Clima/Partículas: {cngProfile.atmosphericEffects}</div>
+              <div>Preset: {cngProfile.qualityPresetLabel}</div>
+              <div>PixelRatio: {cngProfile.pixelRatioCap}x</div>
+              <div>Sombras: {cngProfile.shadowMapSize}px</div>
+              <div>Pós-Proc: {cngProfile.postProcessing ? 'Bloom/ACES' : 'Direto'}</div>
               <div>Núcleos CPU: {capabilities.hardwareConcurrency}</div>
               <div>WebGL: {capabilities.softwareRenderer ? 'Software' : 'Hardware'}</div>
             </div>
+
+            {aaaGraphics && onChangeAaaGraphics && (
+              <div className="space-y-3 border-t border-slate-800 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-cyan-300">
+                    Padrão Gráfico ULTRA REALISTIC UNIVERSE
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        ['ultra', 'ULTRA'],
+                        ['alto', 'ALTO'],
+                        ['medio', 'MÉDIO'],
+                        ['baixo', 'BAIXO'],
+                        ['auto', 'AUTO'],
+                      ] as Array<[GraphicsQualityPreset, string]>
+                    ).map(([qid, label]) => (
+                      <button
+                        key={qid}
+                        type="button"
+                        onClick={() => onChangeAaaGraphics({ ...aaaGraphics, quality: qid })}
+                        className={`rounded px-2.5 py-1 text-[11px] font-semibold ${
+                          aaaGraphics.quality === qid
+                            ? 'bg-cyan-400 text-slate-950'
+                            : 'bg-slate-900 text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(
+                    [
+                      ['enableBloom', 'Bloom Cinematográfico'],
+                      ['enableDof', 'Profundidade (DoF)'],
+                      ['enableDayNightCycle', 'Ciclo Dia/Noite'],
+                      ['adaptiveQuality', 'Qualidade Adaptativa'],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <button
+                      key={field}
+                      type="button"
+                      onClick={() =>
+                        onChangeAaaGraphics({ ...aaaGraphics, [field]: !aaaGraphics[field] })
+                      }
+                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                        aaaGraphics[field]
+                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400'
+                      }`}
+                    >
+                      {label}: {aaaGraphics[field] ? 'ON' : 'OFF'}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Direção Artística</label>
+                  <select
+                    value={aaaGraphics.artStyle}
+                    onChange={(e) =>
+                      onChangeAaaGraphics({
+                        ...aaaGraphics,
+                        artStyle: e.target.value as ArtStylePreset,
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="realismo-cinematografico">Realismo Cinematográfico AAA</option>
+                    <option value="ficcao-cientifica">Ficção Científica Futurista</option>
+                    <option value="fantasia-medieval">Fantasia Medieval Realista</option>
+                    <option value="hibrido-fantasia-scifi">Híbrido Fantasia + Sci-Fi</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
             {cngProfile.fallbackReason && (
               <p className="text-xs text-amber-300">{cngProfile.fallbackReason}</p>
             )}

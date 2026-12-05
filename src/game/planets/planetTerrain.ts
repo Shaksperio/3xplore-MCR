@@ -1,7 +1,8 @@
 /**
  * Fundação procedural determinística inspirada na PR #108 (`planetTerrain.ts`).
- * Amostragem coerente 3D para Planeta 001 e planetas de biomas variados sem alocar
- * toda a geometria em memória durante geração estelar.
+ * Amostragem coerente infinita/em grade para Planeta 001 e planetas de biomas variados
+ * (crateras distribuídas por célula, dunas eólicas, calotas glaciais, cânions e bacias oceânicas)
+ * sem alocar geometria inteira na memória durante geração estelar.
  */
 
 export type PlanetSurfaceBiome =
@@ -80,6 +81,16 @@ export function sampleLocalTerrainHeight(
   return (n1 * 0.72 + n2 * 0.28 + crater * 0.35) * reliefAmplitude * blend;
 }
 
+const CRATER_CELL_SIZE = 44;
+
+/**
+ * Amostra altura geológica determinística e contínua em escala infinita:
+ * - Zona segura plana perto do pouso (dist < 14m)
+ * - Crateras em células espaciais 3x3 sem limite radial
+ * - Dunas eólicas em mundos áridos com atmosfera
+ * - Platôs glaciais em mundos criogênicos
+ * - Bacias oceânicas e cânions tectônicos contínuos
+ */
 export function sampleGeologyAwareTerrainHeight(
   seed: number,
   x: number,
@@ -90,7 +101,9 @@ export function sampleGeologyAwareTerrainHeight(
     craterDensity?: number;
     volcanismIndex?: number;
     oceanCoveragePct?: number;
+    iceCoveragePct?: number;
     hasWaterPlane?: boolean;
+    hasWindDunes?: boolean;
   },
 ): number {
   const dist = Math.hypot(x, z);
@@ -100,48 +113,77 @@ export function sampleGeologyAwareTerrainHeight(
   const tectonic = options?.tectonicIndex ?? 0.45;
   const craters = options?.craterDensity ?? 0.3;
   const volcanism = options?.volcanismIndex ?? 0.25;
+  const icePct = options?.iceCoveragePct ?? 0;
   const amp = (options?.reliefAmplitude ?? 1.85) * (0.75 + tectonic * 0.95);
 
-  const baseNoise = valueNoise3D(seed ^ 0x9e3779b9, x * 0.036, 0.4, z * 0.036) * 2 - 1;
-  const ridgeRaw = 1 - Math.abs(valueNoise3D(seed ^ 0x27d4eb2f, x * 0.065, 1.1, z * 0.065) * 2 - 1);
+  const baseNoise = valueNoise3D(seed ^ 0x9e3779b9, x * 0.032, 0.4, z * 0.032) * 2 - 1;
+  const detailNoise = valueNoise3D(seed ^ 0x85ebca6b, x * 0.095, 2.1, z * 0.095) * 2 - 1;
+  const ridgeRaw = 1 - Math.abs(valueNoise3D(seed ^ 0x27d4eb2f, x * 0.058, 1.1, z * 0.058) * 2 - 1);
   const ridge = (ridgeRaw - 0.5) * 2 * tectonic * 1.15;
 
-  // Crateras em bacia com borda elevada determinísticas
+  // Crateras distribuídas infinitamente por células espaciais (vizinhança 3x3 evita corte de borda)
   let craterDelta = 0;
-  if (craters > 0.15) {
-    for (let c = 0; c < 3; c++) {
-      const ca = hashCoords(seed ^ 0x45d9f3b, c, 1, 7) * Math.PI * 2;
-      const cd = 26 + hashCoords(seed ^ 0x45d9f3b, c, 2, 11) * 46;
-      const cx = Math.cos(ca) * cd;
-      const cz = Math.sin(ca) * cd;
-      const cr = 6.5 + hashCoords(seed ^ 0x45d9f3b, c, 3, 19) * 5.5;
-      const d = Math.hypot(x - cx, z - cz) / cr;
-      if (d < 1.35) {
-        const bowl = d < 1 ? -(1 - d * d) * 1.65 : 0;
-        const rim = Math.exp(-Math.pow((d - 1.0) * 5.5, 2)) * 0.85;
-        craterDelta += (bowl + rim) * craters;
+  if (craters > 0.14) {
+    const gx = Math.floor(x / CRATER_CELL_SIZE);
+    const gz = Math.floor(z / CRATER_CELL_SIZE);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const cellX = gx + dx;
+        const cellZ = gz + dz;
+        const chance = hashCoords(seed ^ 0x45d9f3b, cellX, 0, cellZ);
+        if (chance > Math.min(0.88, 0.24 + craters * 0.68)) continue;
+        const cx = (cellX + 0.2 + hashCoords(seed ^ 0x45d9f3b, cellX, 1, cellZ) * 0.6) * CRATER_CELL_SIZE;
+        const cz = (cellZ + 0.2 + hashCoords(seed ^ 0x45d9f3b, cellX, 2, cellZ) * 0.6) * CRATER_CELL_SIZE;
+        if (Math.hypot(cx, cz) < 22) continue;
+        const cr = 5.5 + hashCoords(seed ^ 0x45d9f3b, cellX, 3, cellZ) * 8.5;
+        const d = Math.hypot(x - cx, z - cz) / cr;
+        if (d < 1.38) {
+          const bowl = d < 1 ? -(1 - d * d) * 1.75 : 0;
+          const rim = Math.exp(-Math.pow((d - 1.0) * 5.2, 2)) * 0.92;
+          craterDelta += (bowl + rim) * craters;
+        }
       }
     }
   }
 
-  // Cânions escavados ao longo de falhas tectônicas
+  // Cânions escavados ao longo de falhas tectônicas contínuas
   let canyonDelta = 0;
-  if (tectonic > 0.35 && dist > 20) {
-    const canyonBand = Math.abs(valueNoise3D(seed ^ 0x165667b1, x * 0.025, 0.2, z * 0.025) * 2 - 1);
+  if (tectonic > 0.32 && dist > 20) {
+    const canyonBand = Math.abs(valueNoise3D(seed ^ 0x165667b1, x * 0.022, 0.2, z * 0.022) * 2 - 1);
     if (canyonBand < 0.14) {
       const t = 1 - canyonBand / 0.14;
-      canyonDelta = -t * t * (1.5 + tectonic * 1.6);
+      canyonDelta = -t * t * (1.45 + tectonic * 1.65);
     }
   }
 
-  const caldera = volcanism > 0.65 ? Math.max(0, ridgeRaw - 0.65) * volcanism * 2.4 : 0;
+  // Dunas eólicas em desertos secos com atmosfera
+  let duneDelta = 0;
+  if (options?.hasWindDunes) {
+    const windPhase = x * 0.14 + z * 0.09 + baseNoise * 1.8;
+    const ripple = Math.sin(windPhase) * 0.5 + Math.sin(windPhase * 2.1 + 0.7) * 0.22;
+    duneDelta = ripple * 0.52;
+  }
 
-  let h = (baseNoise * 0.68 + ridge * 0.35 + caldera) * amp * blend + (craterDelta + canyonDelta) * blend;
+  // Platôs glaciais escalonados em mundos congelados
+  let glacierDelta = 0;
+  if (icePct >= 42) {
+    const shelf = valueNoise3D(seed ^ 0x6c078965, x * 0.026, 0.7, z * 0.026);
+    glacierDelta = (Math.round(shelf * 4) / 4 - 0.5) * (icePct / 100) * 2.2;
+  }
 
-  // Em planetas oceânicos procedurais (não arquipélago canônico), cria bacias submersas fora da ilha inicial
-  if (options?.hasWaterPlane && (options.oceanCoveragePct ?? 0) >= 35) {
-    const basin = Math.max(0, (dist - 32) / 38) * ((options.oceanCoveragePct ?? 40) / 100) * 2.6;
-    h -= basin * (0.55 + (1 - baseNoise) * 0.45);
+  const caldera = volcanism > 0.65 ? Math.max(0, ridgeRaw - 0.62) * volcanism * 2.5 : 0;
+
+  let h =
+    (baseNoise * 0.62 + detailNoise * 0.14 + ridge * 0.34 + caldera) * amp * blend +
+    (craterDelta + canyonDelta + duneDelta + glacierDelta) * blend;
+
+  // Em planetas oceânicos procedurais (fora do arquipélago canônico), alterna bacias oceânicas e arquipélagos ao longo do mapa
+  if (options?.hasWaterPlane && (options.oceanCoveragePct ?? 0) >= 28) {
+    const continentField = valueNoise3D(seed ^ 0x3c6ef372, x * 0.015, 0.9, z * 0.015);
+    const oceanWeight = Math.min(1, (options.oceanCoveragePct ?? 40) / 100);
+    const basinShift = (continentField - oceanWeight * 0.92) * 3.4;
+    const spawnShelf = Math.max(0, 1 - Math.max(0, dist - 22) / 18) * 1.1;
+    h += basinShift * blend + spawnShelf * 0.25;
   }
 
   return h;

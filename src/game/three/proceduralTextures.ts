@@ -639,3 +639,146 @@ export function createPlanetOrbTexture(
   tex.wrapS = THREE.RepeatWrapping;
   return tex;
 }
+
+export interface HumanPbrTextureSet {
+  metalNormalMap: THREE.CanvasTexture;
+  metalRoughnessMap: THREE.CanvasTexture;
+  leatherNormalMap: THREE.CanvasTexture;
+  leatherRoughnessMap: THREE.CanvasTexture;
+  clothNormalMap: THREE.CanvasTexture;
+  clothRoughnessMap: THREE.CanvasTexture;
+  skinNormalMap: THREE.CanvasTexture;
+  skinRoughnessMap: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
+/**
+ * Gera mapas PBR procedurais para personagens humanos realistas (AAA):
+ * - Armadura metálica escovada com desgaste e riscos finos
+ * - Couro envelhecido com granulação natural e variação de rugosidade
+ * - Tecido/manto trançado com micro-relevo têxtil
+ * - Pele humana com micro-poros e rugosidade orgânica controlada
+ * Retorna null em ambiente headless sem DOM (testes Node).
+ */
+export function createHumanPbrTextures(seed = 7719): HumanPbrTextureSet | null {
+  const size = 256;
+  const mRoughPair = makeCanvas(size);
+  const lRoughPair = makeCanvas(size);
+  const cRoughPair = makeCanvas(size);
+  const sRoughPair = makeCanvas(size);
+  if (!mRoughPair || !lRoughPair || !cRoughPair || !sRoughPair) return null;
+
+  const [mRCanvas, mRCtx] = mRoughPair;
+  const [lRCanvas, lRCtx] = lRoughPair;
+  const [cRCanvas, cRCtx] = cRoughPair;
+  const [sRCanvas, sRCtx] = sRoughPair;
+
+  const mField = new Float32Array(size * size);
+  const lField = new Float32Array(size * size);
+  const cField = new Float32Array(size * size);
+  const sField = new Float32Array(size * size);
+
+  const mImg = mRCtx.createImageData(size, size);
+  const lImg = lRCtx.createImageData(size, size);
+  const cImg = cRCtx.createImageData(size, size);
+  const sImg = sRCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx4 = (y * size + x) * 4;
+
+      // 1. Metal escovado + micro-riscos
+      const brushed = tileableValueNoise(u * 0.35, v * 3.5, 22, seed + 11);
+      const pit = tileableValueNoise(u, v, 42, seed + 23);
+      const mh = brushed * 0.65 + pit * 0.35;
+      mField[y * size + x] = mh;
+      const mr = clampByte(72 + mh * 92);
+      mImg.data[idx4] = mr;
+      mImg.data[idx4 + 1] = mr;
+      mImg.data[idx4 + 2] = mr;
+      mImg.data[idx4 + 3] = 255;
+
+      // 2. Couro envelhecido com vincos
+      const cell = tileableValueNoise(u, v, 16, seed + 41);
+      const crease = 1 - Math.abs(tileableValueNoise(u, v, 28, seed + 59) * 2 - 1);
+      const lh = cell * 0.58 + crease * 0.42;
+      lField[y * size + x] = lh;
+      const lr = clampByte(138 + lh * 95);
+      lImg.data[idx4] = lr;
+      lImg.data[idx4 + 1] = lr;
+      lImg.data[idx4 + 2] = lr;
+      lImg.data[idx4 + 3] = 255;
+
+      // 3. Tecido/manto trançado
+      const warp = Math.sin(u * Math.PI * 64) * 0.5 + 0.5;
+      const weft = Math.sin(v * Math.PI * 64) * 0.5 + 0.5;
+      const fuzz = tileableValueNoise(u, v, 36, seed + 83);
+      const ch = warp * 0.35 + weft * 0.35 + fuzz * 0.3;
+      cField[y * size + x] = ch;
+      const cr = clampByte(188 + ch * 58);
+      cImg.data[idx4] = cr;
+      cImg.data[idx4 + 1] = cr;
+      cImg.data[idx4 + 2] = cr;
+      cImg.data[idx4 + 3] = 255;
+
+      // 4. Pele humana (micro-poros sutis)
+      const pore = tileableValueNoise(u, v, 64, seed + 107);
+      const toneVar = tileableValueNoise(u, v, 14, seed + 131);
+      const sh = pore * 0.65 + toneVar * 0.35;
+      sField[y * size + x] = sh;
+      const sr = clampByte(132 + sh * 46);
+      sImg.data[idx4] = sr;
+      sImg.data[idx4 + 1] = sr;
+      sImg.data[idx4 + 2] = sr;
+      sImg.data[idx4 + 3] = 255;
+    }
+  }
+
+  mRCtx.putImageData(mImg, 0, 0);
+  lRCtx.putImageData(lImg, 0, 0);
+  cRCtx.putImageData(cImg, 0, 0);
+  sRCtx.putImageData(sImg, 0, 0);
+
+  const mNCanvas = buildSobelNormalCanvas(mField, size, 1.5);
+  const lNCanvas = buildSobelNormalCanvas(lField, size, 2.0);
+  const cNCanvas = buildSobelNormalCanvas(cField, size, 1.8);
+  const sNCanvas = buildSobelNormalCanvas(sField, size, 0.75);
+  if (!mNCanvas || !lNCanvas || !cNCanvas || !sNCanvas) return null;
+
+  const prep = (c: HTMLCanvasElement, repeat = 2) => {
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat, repeat);
+    tex.anisotropy = 4;
+    return tex;
+  };
+
+  const textures = {
+    metalNormalMap: prep(mNCanvas, 2),
+    metalRoughnessMap: prep(mRCanvas, 2),
+    leatherNormalMap: prep(lNCanvas, 2),
+    leatherRoughnessMap: prep(lRCanvas, 2),
+    clothNormalMap: prep(cNCanvas, 3),
+    clothRoughnessMap: prep(cRCanvas, 3),
+    skinNormalMap: prep(sNCanvas, 3),
+    skinRoughnessMap: prep(sRCanvas, 3),
+  };
+
+  return {
+    ...textures,
+    dispose: () => {
+      textures.metalNormalMap.dispose();
+      textures.metalRoughnessMap.dispose();
+      textures.leatherNormalMap.dispose();
+      textures.leatherRoughnessMap.dispose();
+      textures.clothNormalMap.dispose();
+      textures.clothRoughnessMap.dispose();
+      textures.skinNormalMap.dispose();
+      textures.skinRoughnessMap.dispose();
+    },
+  };
+}
+

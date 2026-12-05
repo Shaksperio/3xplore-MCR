@@ -7,10 +7,13 @@ import {
   type AtbPlayerAction,
 } from '../game/combat/atbCombat';
 import type { OrganicFormId } from '../game/opening/openingFlow';
+import { getCharacterClassDef, type CharacterProfile } from '../game/characters/core/characterTypes';
+import { buildCharacterCombatContext } from '../game/characters/integration/characterAdapters';
 
 interface AtbCombatModalProps {
   combat: AtbCombatState;
   activeFormId: OrganicFormId;
+  characterProfile?: CharacterProfile;
   onUpdateCombat: React.Dispatch<React.SetStateAction<AtbCombatState | null>>;
   onFinishCombat: (outcome: AtbCombatState) => void;
 }
@@ -26,19 +29,27 @@ const FORM_LABEL: Record<OrganicFormId, string> = {
 export function AtbCombatModal({
   combat,
   activeFormId,
+  characterProfile,
   onUpdateCombat,
   onFinishCombat,
 }: AtbCombatModalProps) {
+  const combatCtx = characterProfile ? buildCharacterCombatContext(characterProfile) : undefined;
+  const charLabel = characterProfile
+    ? `${characterProfile.name} (${getCharacterClassDef(characterProfile.classId).name})`
+    : 'Explorador';
+
   useEffect(() => {
     if (combat.status !== 'active') return;
     const timer = window.setInterval(() => {
-      onUpdateCombat((prev) => (prev ? stepAtbTimers(prev, 0.12, activeFormId) : null));
+      onUpdateCombat((prev) => (prev ? stepAtbTimers(prev, 0.12, activeFormId, combatCtx) : null));
     }, 120);
     return () => window.clearInterval(timer);
-  }, [combat.status, activeFormId, onUpdateCombat]);
+  }, [combat.status, activeFormId, combatCtx, onUpdateCombat]);
 
   const handleAction = (action: AtbPlayerAction) => {
-    onUpdateCombat((prev) => (prev ? executeAtbPlayerAction(prev, action, activeFormId) : null));
+    onUpdateCombat((prev) =>
+      prev ? executeAtbPlayerAction(prev, action, activeFormId, combatCtx) : null,
+    );
   };
 
   const canAct = combat.status === 'active' && combat.playerAtb >= 100;
@@ -101,10 +112,10 @@ export function AtbCombatModal({
             </div>
           </div>
 
-          {/* Status de Tomas */}
+          {/* Status do Explorador */}
           <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-cyan-200">Tomas · Vitalidade</span>
+              <span className="font-semibold text-cyan-200 truncate">{charLabel} · HP</span>
               <span className="font-mono text-cyan-300">
                 {combat.playerHp}/{combat.playerMaxHp}
               </span>

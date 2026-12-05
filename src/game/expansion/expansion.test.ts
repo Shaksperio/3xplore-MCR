@@ -46,10 +46,26 @@ import {
 } from '../universe/starGenerator';
 import * as THREE from 'three';
 import {
+  ChunkContentStreamer,
   ChunkGridManager,
   ColliderRegistry,
   SphericalPlanetController,
+  createChunkRng,
+  makeChunkObjectId,
 } from '../world/chunkCollisionManager';
+import {
+  FixedStepAccumulator,
+  computeGravityJumpMetrics,
+  createPlanetCameraSyncState,
+  syncUnifiedPlanetCamera,
+} from '../world/planetCameraController';
+import { sampleGeologyAwareTerrainHeight } from '../planets/planetTerrain';
+import { simulateAtmosphere } from '../planet/atmosphereSimulator';
+import {
+  evaluateDynamicWeatherAndTempAtDay,
+  simulateClimate,
+} from '../planet/climateSimulator';
+import { buildPlanetScene } from '../three/planetSceneBuilder';
 import { getModuleColliderSpecs } from '../three/moduleMeshes';
 import {
   buildExpandedUniverseCatalog,
@@ -69,6 +85,7 @@ import {
 } from '../space/deepSpaceCatalog';
 import {
   computeHabitableZoneAu,
+  computeStellarFluxAtAu,
   evaluateKeplerianState,
   solveEccentricAnomaly,
 } from '../space/keplerianPhysics';
@@ -78,12 +95,32 @@ import {
   stepSpacecraftPhysics,
   type SpacecraftPhysicsEnvironment,
 } from '../space/spacecraftPhysics';
-import {
-  buildNasaRealSystems,
-  calculateOrbitalMissionPlan,
-  NASA_EYES_SPACECRAFT_PROBES,
-} from '../space/nasaAstrophysics';
+import { buildNasaRealSystems, calculateOrbitalMissionPlan, NASA_EYES_SPACECRAFT_PROBES } from '../space/nasaAstrophysics';
 import { createInitialSpacecraftState } from '../space/spacecraftSystem';
+import {
+  applyBuildCostDiscount,
+  CHARACTER_CLASSES,
+  computeCharacterGameplayBonuses,
+  ENVIRONMENTAL_SUITS_CATALOG,
+} from '../characters/core/characterTypes';
+import { PRESET_CHARACTERS } from '../characters/presets/presetCharacters';
+import {
+  applyEquipmentPiece,
+  createCustomCharacter,
+  normalizeAndValidateCharacter,
+  randomizeCharacterAppearance,
+} from '../characters/creator/characterCreator';
+import {
+  buildCharacterCombatContext,
+  computeEnvironmentalSuitMitigation,
+} from '../characters/integration/characterAdapters';
+import {
+  DEFAULT_AAA_GRAPHICS_SETTINGS,
+  resolveAaaGraphicsProfile,
+  stepDownQualityPreset,
+  type GraphicsCapabilities,
+} from '../rendering/cng';
+import { HumanCharacterRig, type HumanAnimState } from '../three/humanCharacterRig';
 
 test('universe catalog includes planet-001, quarantine-city, moons, and crystal-archipelago with 12-char glyphs', () => {
   const universe = buildProceduralUniverse();
@@ -1699,5 +1736,660 @@ test('Spacecraft Physics & Survival System passes all 14 physical verification s
   assert.ok(fullEnv.obstacles.length >= 2);
 });
 
+test('Audit Tests A-L: chunk deduplication, deterministic revisit, cleanup, stutter-free & spherical camera sync, physics-coupled worlds, gating, and >400m exploration', () => {
+  // TEST A: Exploration without object duplication (even across chunk borders & repeated updates)
+  const collidersA = new ColliderRegistry();
+  const streamerA = new ChunkContentStreamer<{ count: number }>({
+    chunkSize: 36,
+    loadRadiusChunks: 2,
+    unloadRadiusChunks: 3,
+    colliders: collidersA,
+  });
+  const loadChunkA = (ctx: Parameters<Parameters<typeof streamerA.update>[2]['onLoadChunk']>[0]) => {
+    let count = 0;
+    for (let s = 0; s < 4; s++) {
+      const r = createChunkRng(777, ctx.cx, ctx.cz, s);
+      const x = ctx.minX + 2 + r() * 32;
+      const z = ctx.minZ + 2 + r() * 32;
+      const id = makeChunkObjectId('world-a', ctx.cx, ctx.cz, 'rock', s);
+      if (ctx.tryClaimObject(id, x, z)) {
+        count++;
+        collidersA.addCylinder({
+          id,
+          tag: 'rock',
+          chunkKey: ctx.chunkKey,
+          x,
+          z,
+          radius: 1.2,
+          minY: 0,
+          maxY: 2.5,
+        });
+      }
+    }
+    // Attempt out-of-bounds & duplicate object claims -> must be rejected
+    assert.equal(ctx.tryClaimObject('out-of-bounds-obj', ctx.maxX + 1, ctx.minZ + 5), false);
+    const dupId = makeChunkObjectId('world-a', ctx.cx, ctx.cz, 'rock', 0);
+    assert.equal(ctx.tryClaimObject(dupId, ctx.minX + 5, ctx.minZ + 5), false);
+    return { count };
+  };
+  streamerA.update(0, 0, { onLoadChunk: loadChunkA }, { force: true });
+  const initialActiveCount = streamerA.getActiveObjectIds().size;
+  assert.ok(initialActiveCount > 0);
+  // Repeated updates at adjacent positions must never duplicate IDs or colliders
+  streamerA.update(18, 12, { onLoadChunk: loadChunkA });
+  streamerA.update(0, 0, { onLoadChunk: loadChunkA });
+  const idsA = Array.from(streamerA.getActiveObjectIds());
+  assert.equal(new Set(idsA).size, idsA.length);
+  assert.equal(collidersA.getAll().length, idsA.length);
 
+  // TEST B: Determinism across exploration & revisit + depleted object persistence
+  const colB1 = new ColliderRegistry();
+  const sB1 = new ChunkContentStreamer<string[]>({
+    chunkSize: 36,
+    loadRadiusChunks: 1,
+    unloadRadiusChunks: 2,
+    colliders: colB1,
+  });
+  const colB2 = new ColliderRegistry();
+  const sB2 = new ChunkContentStreamer<string[]>({
+    chunkSize: 36,
+    loadRadiusChunks: 1,
+    unloadRadiusChunks: 2,
+    colliders: colB2,
+  });
+  const loadChunkDet = (ctx: Parameters<Parameters<typeof sB1.update>[2]['onLoadChunk']>[0]) => {
+    const out: string[] = [];
+    for (let s = 0; s < 3; s++) {
+      const r = createChunkRng(9911, ctx.cx, ctx.cz, s);
+      const x = ctx.minX + 2 + r() * 32;
+      const z = ctx.minZ + 2 + r() * 32;
+      const id = makeChunkObjectId('det', ctx.cx, ctx.cz, 'mineral', s);
+      if (ctx.tryClaimObject(id, x, z)) {
+        out.push(`${id}@${x.toFixed(2)},${z.toFixed(2)}`);
+      }
+    }
+    return out;
+  };
+  // Path 1 walks directly to (144, 0); Path 2 detours via (0, 144) then (144, 0)
+  sB1.update(144, 0, { onLoadChunk: loadChunkDet }, { force: true });
+  sB2.update(0, 144, { onLoadChunk: loadChunkDet }, { force: true });
+  sB2.update(144, 0, { onLoadChunk: loadChunkDet }, { force: true });
+  assert.deepEqual(
+    sB1.getLoadedChunk('4:0')?.payload,
+    sB2.getLoadedChunk('4:0')?.payload,
+  );
+  // Deplete object in chunk 4:0, walk far away to unload 4:0, walk back -> depleted stays gone
+  const depletedId = makeChunkObjectId('det', 4, 0, 'mineral', 0);
+  sB1.markDepleted(depletedId);
+  sB1.update(500, 500, { onLoadChunk: loadChunkDet }, { force: true });
+  assert.equal(sB1.getLoadedChunk('4:0'), undefined);
+  sB1.update(144, 0, { onLoadChunk: loadChunkDet }, { force: true });
+  assert.equal(sB1.getActiveObjectIds().has(depletedId), false);
+  assert.equal(sB1.getLoadedChunk('4:0')?.payload.some((p) => p.startsWith(depletedId)), false);
 
+  // TEST C: Safe chunk load/unload & collider/memory cleanup
+  const matC = new THREE.MeshStandardMaterial();
+  const gridC = new ChunkGridManager({
+    chunkSize: 36,
+    material: matC,
+    heightAt: (x, z) => sampleGeologyAwareTerrainHeight(1234, x, z),
+    streaming: true,
+    loadRadiusMeters: 90,
+    unloadRadiusMeters: 130,
+  });
+  gridC.update(0, 0, true);
+  const countAtOrigin = gridC.getChunkCount();
+  assert.ok(countAtOrigin > 4 && countAtOrigin < 40);
+  gridC.update(600, 600, true);
+  assert.ok(gridC.getChunks().every((c) => Math.hypot(c.centerX - 600, c.centerZ - 600) <= 130));
+  gridC.dispose();
+  matC.dispose();
+  assert.equal(gridC.getChunkCount(), 0);
+  sB1.dispose();
+  assert.equal(sB1.getLoadedChunkKeys().length, 0);
+
+  // TEST D: Smooth, stutter-free camera & target sync via FixedStepAccumulator + syncUnifiedPlanetCamera
+  const camD = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 1000);
+  camD.position.set(2.1, 2.8, 6.4);
+  const ctrlD = { target: new THREE.Vector3(0, 0.9, 0), updateCalls: 0, update() { this.updateCalls++; } };
+  const syncStateD = createPlanetCameraSyncState();
+  const accD = new FixedStepAccumulator();
+  const pD = { x: 0, y: 0, z: 0, vy: 0, yaw: Math.PI };
+  let totalStepsD = 0;
+  let maxHorizLagD = 0;
+  for (let frame = 0; frame < 600; frame++) {
+    const varDt = frame % 3 === 0 ? 0.011 : frame % 3 === 1 ? 0.024 : 0.0166;
+    const stepRes = accD.advance(varDt, (fDt) => {
+      pD.x += 8.5 * fDt;
+      pD.z += 4.2 * fDt;
+      pD.y = Math.sin(pD.x * 0.15) * 1.4; // slopes & bridges
+    });
+    totalStepsD += stepRes.stepsExecuted;
+    syncUnifiedPlanetCamera({
+      state: syncStateD,
+      camera: camD,
+      controls: ctrlD,
+      playerPos: pD,
+      dt: varDt,
+    });
+    const horizLag = Math.hypot(ctrlD.target.x - pD.x, ctrlD.target.z - pD.z);
+    if (horizLag > maxHorizLagD) maxHorizLagD = horizLag;
+  }
+  assert.ok(totalStepsD >= 550);
+  assert.ok(maxHorizLagD < 1e-6, `Expected zero horizontal camera lag, got ${maxHorizLagD}`);
+  assert.ok(ctrlD.target.distanceTo(new THREE.Vector3(pD.x, pD.y + 0.9, pD.z)) < 0.35);
+
+  // TEST E: Camera & movement compatibility with SphericalPlanetController spherical gravity
+  const sphereCam = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 1000);
+  const sphereCtrl = new SphericalPlanetController({
+    planetRadius: 42,
+    gravityG: 1.0,
+    initialDirection: new THREE.Vector3(0, 1, 0),
+  });
+  const initPosE = sphereCtrl.position.clone();
+  sphereCam.position.copy(initPosE).add(new THREE.Vector3(0, 3, 7));
+  const ctrlE = { target: initPosE.clone(), update() {} };
+  const syncStateE = createPlanetCameraSyncState();
+  for (let i = 0; i < 40; i++) {
+    sphereCtrl.step(0.05, { forward: 1, strafe: 0, jump: false, speed: 9 });
+    const up = sphereCtrl.getLocalUp();
+    syncUnifiedPlanetCamera({
+      state: syncStateE,
+      camera: sphereCam,
+      controls: ctrlE,
+      playerPos: sphereCtrl.position,
+      dt: 0.05,
+      focusHeightOffset: 0,
+      upVector: up,
+    });
+  }
+  assert.ok(sphereCam.up.dot(sphereCtrl.getLocalUp()) > 0.99);
+  assert.ok(ctrlE.target.distanceTo(sphereCtrl.position) < 0.5);
+
+  // TEST F: Physically coupled atmosphere & climate (vacuum vs dense greenhouse)
+  const sunStarF = generateStarProfile(0xabc111n, {
+    spectralClass: 'G2 Yellow',
+    massSolar: 1.0,
+    luminositySolar: 1.0,
+    effectiveTempK: 5778,
+  });
+  const airlessAtm = simulateAtmosphere({
+    bodyHash: 0x1111n,
+    star: sunStarF,
+    physical: {
+      massEarth: 0.02,
+      radiusEarth: 0.28,
+      densityGcm3: 3.3,
+      gravityG: 0.17,
+      escapeVelocityKms: 2.4,
+      magneticFieldGauss: 0,
+      axialTiltDeg: 5,
+      rotationPeriodHours: 240,
+      tidallyLocked: false,
+      geologicalActivity: 0.1,
+      internalComposition: 'Ferro-Silicato',
+      isGasGiant: false,
+    },
+    relativeInsolationEarth: 1.0,
+    override: { pressureBar: 0.0001 },
+  });
+  assert.equal(airlessAtm.cloudCoverPct, 0);
+  assert.equal(airlessAtm.windSpeedKmh, 0);
+  assert.equal(airlessAtm.precipitationKind, 'Nenhuma');
+
+  const denseCo2Atm = simulateAtmosphere({
+    bodyHash: 0x2222n,
+    star: sunStarF,
+    physical: {
+      massEarth: 0.9,
+      radiusEarth: 0.95,
+      densityGcm3: 5.2,
+      gravityG: 0.9,
+      escapeVelocityKms: 10.3,
+      magneticFieldGauss: 0.3,
+      axialTiltDeg: 8,
+      rotationPeriodHours: 36,
+      tidallyLocked: false,
+      geologicalActivity: 0.6,
+      internalComposition: 'Ferro-Silicato',
+      isGasGiant: false,
+    },
+    relativeInsolationEarth: 1.85,
+  });
+  assert.ok(denseCo2Atm.greenhouseDeltaK > 45);
+  const airlessCli = simulateClimate({
+    star: sunStarF,
+    distanceAu: 1.0,
+    eccentricity: 0.01,
+    physical: {
+      massEarth: 0.02,
+      radiusEarth: 0.28,
+      densityGcm3: 3.3,
+      gravityG: 0.17,
+      escapeVelocityKms: 2.4,
+      magneticFieldGauss: 0,
+      axialTiltDeg: 5,
+      rotationPeriodHours: 240,
+      tidallyLocked: false,
+      geologicalActivity: 0.1,
+      internalComposition: 'Ferro-Silicato',
+      isGasGiant: false,
+    },
+    atmosphere: airlessAtm,
+  });
+  const denseCli = simulateClimate({
+    star: sunStarF,
+    distanceAu: 1.0,
+    eccentricity: 0.01,
+    physical: {
+      massEarth: 0.9,
+      radiusEarth: 0.95,
+      densityGcm3: 5.2,
+      gravityG: 0.9,
+      escapeVelocityKms: 10.3,
+      magneticFieldGauss: 0.3,
+      axialTiltDeg: 8,
+      rotationPeriodHours: 36,
+      tidallyLocked: false,
+      geologicalActivity: 0.6,
+      internalComposition: 'Ferro-Silicato',
+      isGasGiant: false,
+    },
+    atmosphere: denseCo2Atm,
+  });
+  assert.ok(denseCli.surfaceMeanTempC > airlessCli.surfaceMeanTempC + 35);
+
+  const vacPlanet = assembleCoherentPlanetFromConditions({
+    id: 'vac-test',
+    name: 'Vácuo Teste',
+    systemId: 'sys-vac',
+    galaxyId: 'gal-1',
+    universeId: 'u-1',
+    bodyHash: 0x3333n,
+    star: sunStarF,
+    slot: {
+      distanceAu: 1.0,
+      eccentricity: 0.02,
+      inclinationDeg: 1,
+      isMoon: true,
+      preferGasGiant: false,
+      preferIceGiant: false,
+      moonFlavor: 'dry-cratered',
+    },
+    atmosphereOverride: { pressureBar: 0.0001, cloudCoverPct: 0, windSpeedKmh: 0 },
+  });
+  const dynVac = evaluateDynamicWeatherAndTempAtDay(vacPlanet, 120, 25);
+  assert.equal(dynVac.weather, 'clear');
+
+  // TEST G: Distance × stellar luminosity F = L / (4πr²) & elliptical orbit perihelion/aphelion flux swing
+  const aEcc = 1.0;
+  const ecc = 0.45;
+  const periFlux = computeStellarFluxAtAu(1.0, aEcc * (1 - ecc));
+  const aphFlux = computeStellarFluxAtAu(1.0, aEcc * (1 + ecc));
+  assert.ok(periFlux > aphFlux * 6.5);
+
+  // TEST H: Gravity g = GM / R² drives jump height/air-time physics consistently
+  const lowGJump = computeGravityJumpMetrics(0.165);
+  const highGJump = computeGravityJumpMetrics(1.9);
+  assert.ok(lowGJump.expectedMaxJumpHeightM > highGJump.expectedMaxJumpHeightM * 4);
+  assert.ok(lowGJump.expectedAirTimeSec > highGJump.expectedAirTimeSec * 4);
+
+  // TEST I: Sterile planet gating (no flora/fauna while keeping geological rocks & colliders)
+  const sterileWorld = assembleCoherentPlanetFromConditions({
+    id: 'sterile-geo-world',
+    name: 'Rocha Estéril',
+    systemId: 'sys-s',
+    galaxyId: 'gal-1',
+    universeId: 'u-1',
+    bodyHash: 0x4444n,
+    star: sunStarF,
+    slot: {
+      distanceAu: 0.45,
+      eccentricity: 0.03,
+      inclinationDeg: 1,
+      isMoon: false,
+      preferGasGiant: false,
+      preferIceGiant: false,
+      moonFlavor: 'dry-cratered',
+    },
+    atmosphereOverride: { pressureBar: 0.0001 },
+    biosphereOverride: { lifeExists: false, species: [], biodiversityIndex: 0 },
+  });
+  const sterileBuilt = buildPlanetScene(sterileWorld);
+  const floraDiscs = sterileBuilt.scannableMeshes.filter(
+    (m) => (m.userData.scannable as { discovery?: { kind?: string } } | undefined)?.discovery?.kind === 'flora',
+  );
+  assert.equal(floraDiscs.length, 0);
+  assert.equal(sterileBuilt.creatures.filter((c) => !c.isSentinel).length, 0);
+  assert.equal(sterileBuilt.hazardParticles, null);
+  assert.ok(sterileBuilt.colliders.getAll().some((c) => c.tag === 'rock' || c.tag === 'mineral'));
+  sterileBuilt.dispose();
+
+  // TEST J: Non-civilized planet gating (zero random houses/shelters)
+  const virginWorld = assembleCoherentPlanetFromConditions({
+    id: 'virgin-nonciv',
+    name: 'Mundo Virgem',
+    systemId: 'sys-v',
+    galaxyId: 'gal-1',
+    universeId: 'u-1',
+    bodyHash: 0x5555n,
+    star: sunStarF,
+    slot: {
+      distanceAu: 1.9,
+      eccentricity: 0.04,
+      inclinationDeg: 2,
+      isMoon: false,
+      preferGasGiant: false,
+      preferIceGiant: false,
+      moonFlavor: 'dry-cratered',
+    },
+  });
+  assert.equal(virginWorld.civilizationProfile?.hasCivilization, false);
+  const virginSoc = createInitialWorldSociety(virginWorld);
+  assert.equal(virginSoc.placements.length, 0);
+
+  // TEST K: Single physics & single camera controller invariant (no competing state drift)
+  const accK = new FixedStepAccumulator();
+  const ctrlK = new ColliderRegistry();
+  const camK = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 1000);
+  camK.position.set(0, 2.8, 6.4);
+  const orbitK = { target: new THREE.Vector3(0, 0.9, 0), update() {} };
+  const syncK = createPlanetCameraSyncState();
+  const stateK = { x: 0, y: 0, z: 0, vy: 0 };
+  for (let i = 0; i < 60; i++) {
+    accK.advance(1 / 60, (fDt) => {
+      const res = ctrlK.resolveMovement({
+        prevX: stateK.x,
+        prevY: stateK.y,
+        prevZ: stateK.z,
+        nextX: stateK.x + 6 * fDt,
+        nextY: stateK.y,
+        nextZ: stateK.z,
+        vy: 0,
+        terrainYAt: (x) => Math.sin(x * 0.2),
+        waterLevelY: null,
+        worldBounds: 1400,
+      });
+      stateK.x = res.x;
+      stateK.y = res.y;
+      stateK.z = res.z;
+    });
+    syncUnifiedPlanetCamera({ state: syncK, camera: camK, controls: orbitK, playerPos: stateK, dt: 1 / 60 });
+  }
+  assert.ok(Math.abs(orbitK.target.x - stateK.x) < 1e-6);
+
+  // TEST L: Sustained >400m exploration on a large planet with bounded active chunks & zero collider leaks
+  const baseUniv = buildProceduralUniverse();
+  const p001 = baseUniv.planetsById.get('planet-001')!;
+  const built001 = buildPlanetScene(p001);
+  assert.ok(built001.worldBounds >= 1000);
+  const colliderCounts: number[] = [];
+  for (let x = 0; x <= 468; x += 36) {
+    built001.updateChunks(x, 0, true);
+    colliderCounts.push(built001.colliders.getAll().length);
+  }
+  const hAt468 = built001.heightAt(468, 0);
+  assert.ok(Number.isFinite(hAt468));
+  assert.ok(
+    built001.loadedChunkCount() <= 64,
+    `Chunk streamer must unload distant chunks to keep memory bounded (got ${built001.loadedChunkCount()})`,
+  );
+  assert.equal(
+    built001.colliders.getAll().some((c) => c.chunkKey === '0:0'),
+    false,
+    'Origin chunk 0:0 colliders must be removed after walking 468m away',
+  );
+  const maxCols = Math.max(...colliderCounts);
+  assert.ok(maxCols < 1200, `Expected bounded colliders across 468m walk, got ${maxCols}`);
+  built001.dispose();
+});
+
+test('AAA Realistic Human Character System: 8 presets, creator clamping, clipping guards, 16-state animations, suits, perks, and save roundtrip', () => {
+  // 1. 8 personagens humanos prontos (masculino e feminino cobrindo todas as 8 classes)
+  assert.equal(PRESET_CHARACTERS.length, 8);
+  const genders = new Set(PRESET_CHARACTERS.map((p) => p.profile.appearance.gender));
+  assert.equal(genders.has('masculino'), true);
+  assert.equal(genders.has('feminino'), true);
+  const classIds = new Set(PRESET_CHARACTERS.map((p) => p.profile.classId));
+  assert.equal(classIds.size, Object.keys(CHARACTER_CLASSES).length);
+
+  // 2. Criador de personagem, limites anatômicos e proteção contra clipping
+  const custom = createCustomCharacter({
+    name: '  Comandante Elena  ',
+    gender: 'feminino',
+    classId: 'engineer',
+    seed: 0.42,
+    basePresetId: 'preset-maya-engineer',
+  });
+  assert.equal(custom.name, 'Comandante Elena');
+  assert.equal(custom.sourceKind, 'custom');
+  assert.equal(custom.classId, 'engineer');
+
+  custom.appearance.body.heightMeters = 2.8;
+  custom.appearance.body.shoulderScale = 0.2;
+  const clamped = normalizeAndValidateCharacter(custom);
+  assert.equal(clamped.profile.appearance.body.heightMeters, 1.96);
+  assert.equal(clamped.profile.appearance.body.shoulderScale, 0.88);
+
+  const randomProf = randomizeCharacterAppearance(clamped.profile, () => 0.37);
+  assert.ok(randomProf.appearance.body.heightMeters >= 1.62 && randomProf.appearance.body.heightMeters <= 1.96);
+
+  const bearded = normalizeAndValidateCharacter({
+    ...clamped.profile,
+    appearance: {
+      ...clamped.profile.appearance,
+      gender: 'masculino',
+      hair: { ...clamped.profile.appearance.hair, beardStyle: 'barba-completa' },
+    },
+  }).profile;
+  const clippingCheck = applyEquipmentPiece(bearded, {
+    helmetId: 'eva-sealed',
+    visorClosed: true,
+  });
+  assert.ok(clippingCheck.warnings.some((w) => w.field === 'equipment.helmetId'));
+
+  // 3. Rig humano 3D em modo headless Node + máquina de 16 estados + Exo-Modos + descarte
+  const rig = new HumanCharacterRig(PRESET_CHARACTERS[0].profile);
+  const all16States: HumanAnimState[] = [
+    'idle',
+    'walk',
+    'run',
+    'jump',
+    'fall',
+    'land',
+    'crouch',
+    'climb',
+    'swim',
+    'low_grav_swim',
+    'combat',
+    'mine',
+    'build',
+    'pilot',
+    'hit_react',
+    'die',
+  ];
+  for (let i = 0; i < all16States.length; i++) {
+    const st = all16States[i];
+    rig.update(0.016, { speed: st === 'run' ? 8 : st === 'walk' ? 3.5 : 0, overrideState: st });
+    assert.equal(rig.getAnimState(), st);
+  }
+  // Assinatura legada compatível
+  rig.update(0.016, 4.5, false, 1.2);
+  assert.equal(rig.getAnimState(), 'walk');
+  rig.update(0.016, 0, true, 1.4);
+  assert.equal(rig.getAnimState(), 'jump');
+
+  rig.setForm('aquatic');
+  assert.equal(rig.getForm(), 'aquatic');
+  rig.applyProfile(randomProf);
+  assert.equal(rig.getProfile().id, randomProf.id);
+  rig.dispose();
+
+  // 4. Trajes ambientais + mitigação real + vantagens de classe
+  assert.equal(ENVIRONMENTAL_SUITS_CATALOG.length, 5);
+  const universe = buildProceduralUniverse();
+  const baseP001 = universe.planetsById.get('planet-001')!;
+  const scorchingWorld = { ...baseP001, temperatureC: 110, weather: 'clear' as const };
+  const vacuumWorld = {
+    ...baseP001,
+    atmosphere: { ...baseP001.atmosphere!, pressureBar: 0.001 },
+  };
+  const stdSuitProfile = PRESET_CHARACTERS[0].profile;
+  const magmaSuitProfile = applyEquipmentPiece(stdSuitProfile, {
+    suitEnvId: 'heat-shield-magma',
+    helmetId: 'eva-sealed',
+    visorClosed: true,
+  }).profile;
+  const stdHeatMit = computeEnvironmentalSuitMitigation(stdSuitProfile, scorchingWorld);
+  const magmaHeatMit = computeEnvironmentalSuitMitigation(magmaSuitProfile, scorchingWorld);
+  assert.ok(magmaHeatMit.thermalProtection > stdHeatMit.thermalProtection);
+  assert.equal(magmaHeatMit.suitAdequate, true);
+  assert.ok(stdHeatMit.warningLabel);
+
+  const vacSuitProfile = applyEquipmentPiece(stdSuitProfile, {
+    suitEnvId: 'vacuum-exo',
+    helmetId: 'eva-sealed',
+    visorClosed: true,
+  }).profile;
+  const vacMit = computeEnvironmentalSuitMitigation(vacSuitProfile, vacuumWorld);
+  assert.ok(vacMit.oxygenRetention >= 0.9);
+  assert.equal(vacMit.suitAdequate, true);
+
+  // Vantagens de classe: Engenheira reduz custo de construção, Guerreiro melhora ATB, Piloto melhora nave
+  const engineerBonuses = computeCharacterGameplayBonuses(custom);
+  assert.ok(engineerBonuses.buildDiscountPct > 0.2);
+  const discounted = applyBuildCostDiscount({ ferrite: 50, carbon: 20 }, custom);
+  assert.ok((discounted.ferrite ?? 50) < 50);
+
+  const warriorCombatCtx = buildCharacterCombatContext(PRESET_CHARACTERS[0].profile);
+  const scientistCombatCtx = buildCharacterCombatContext(PRESET_CHARACTERS[2].profile);
+  assert.ok(warriorCombatCtx.combatPowerBonus > scientistCombatCtx.combatPowerBonus);
+  assert.ok(warriorCombatCtx.defenseMitigation > scientistCombatCtx.defenseMitigation);
+
+  let atbBattle = createAtbEncounter({
+    context: 'planet',
+    planet: baseP001,
+    playerHp: 100,
+    playerMaxHp: 100,
+    playerShield: 60,
+  });
+  atbBattle.playerAtb = 100;
+  const struckWithWarrior = executeAtbPlayerAction(atbBattle, 'strike', 'android', warriorCombatCtx);
+  assert.ok(struckWithWarrior.enemyHp < atbBattle.enemyHp);
+
+  // 5. Persistência de personagem, elenco salvo e configurações gráficas no SaveStore
+  const mcr = createInitialMcrState();
+  const saveBase = {
+    cngMode: 'enhanced' as const,
+    aaaGraphics: { ...DEFAULT_AAA_GRAPHICS_SETTINGS, quality: 'alto' as const },
+    characterProfile: custom,
+    savedCharacters: [custom, PRESET_CHARACTERS[0].profile],
+    unlockedCharacterIds: PRESET_CHARACTERS.map((p) => p.id),
+    opening: createOpeningProgress(true),
+    telemetry: {
+      health: 100,
+      maxHealth: 100,
+      hazardShield: 100,
+      maxHazardShield: 100,
+      oxygen: 100,
+      maxOxygen: 100,
+      stamina: 100,
+      maxStamina: 100,
+      warmth: 95,
+      maxWarmth: 100,
+      level: 1,
+      stars: 0,
+      rankTitle: 'Explorador Humano',
+      credits: 450,
+      nanites: 60,
+      activeFormId: 'android' as const,
+      unlockedForms: ['android' as const],
+      inventory: {
+        ferrite: 50,
+        carbon: 50,
+        crystal: 20,
+        chromatic: 10,
+        oxygen: 40,
+        sodium: 20,
+        wood: 10,
+        stone: 10,
+        planks: 5,
+      },
+    },
+    spacecraft: createInitialSpacecraftState(),
+    travelState: { activeWorldId: 'planet-001', worlds: {} },
+    mcr,
+    exploredUniverseIds: [mcr.activeUniverseId],
+    discoveries: [],
+    societiesByWorld: {},
+  };
+  const json = exportSaveSnapshotJson(saveBase);
+  const loadedSave = importSaveSnapshotJson(json, saveBase);
+  assert.ok(loadedSave);
+  assert.equal(loadedSave.characterProfile?.name, 'Comandante Elena');
+  assert.equal(loadedSave.savedCharacters?.length, 2);
+  assert.equal(loadedSave.aaaGraphics?.quality, 'alto');
+});
+
+test('AAA Graphics CNG Profiles, InstancedMesh Micro-Details, Dynamic Day/Night Lighting & Resource Disposal', () => {
+  const highEndCaps: GraphicsCapabilities = {
+    webgl: true,
+    webgl2: true,
+    softwareRenderer: false,
+    rendererName: 'NVIDIA GeForce RTX 4080',
+    maxTextureSize: 16384,
+    maxSamples: 8,
+    deviceMemoryGiB: 16,
+    hardwareConcurrency: 12,
+    devicePixelRatio: 2,
+    isMobile: false,
+    prefersReducedMotion: false,
+  };
+  const softCaps: GraphicsCapabilities = {
+    ...highEndCaps,
+    webgl2: false,
+    softwareRenderer: true,
+    rendererName: 'SwiftShader',
+  };
+
+  const ultraProfile = resolveAaaGraphicsProfile(
+    { ...DEFAULT_AAA_GRAPHICS_SETTINGS, quality: 'ultra', enableBloom: true, enableDof: true },
+    highEndCaps,
+  );
+  assert.equal(ultraProfile.qualityPresetLabel, 'ULTRA');
+  assert.equal(ultraProfile.postProcessing, true);
+  assert.equal(ultraProfile.bloomEnabled, true);
+  assert.equal(ultraProfile.dofEnabled, true);
+  assert.ok(ultraProfile.instancedFoliageMultiplier > 1.0);
+
+  const safeSoftProfile = resolveAaaGraphicsProfile(
+    { ...DEFAULT_AAA_GRAPHICS_SETTINGS, quality: 'ultra', enableBloom: true, enableDof: true },
+    softCaps,
+  );
+  assert.equal(safeSoftProfile.qualityPresetLabel, 'BAIXO');
+  assert.equal(safeSoftProfile.postProcessing, false);
+  assert.equal(safeSoftProfile.dofEnabled, false);
+  assert.equal(stepDownQualityPreset('ultra'), 'alto');
+  assert.equal(stepDownQualityPreset('alto'), 'medio');
+  assert.equal(stepDownQualityPreset('medio'), 'baixo');
+
+  // Cena planetária AAA com InstancedMesh micro-detalhes e ciclo dinâmico dia/noite
+  const baseUniv = buildProceduralUniverse();
+  const p001 = baseUniv.planetsById.get('planet-001')!;
+  const built = buildPlanetScene(p001, ultraProfile);
+  assert.ok(built.microDetailMesh, 'Expected InstancedMesh micro-details on terrestrial biome');
+  assert.ok(built.microDetailMesh.count > 0);
+
+  const sunLight = new THREE.DirectionalLight(0xffffff, 1.5);
+  const hemiLight = new THREE.HemisphereLight(0x88ccff, 0x223344, 0.8);
+  const rimLight = new THREE.DirectionalLight(0xffffff, 0.7);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x112233);
+  const fog = new THREE.FogExp2(0x112233, 0.01);
+
+  built.update(0.016, 1.0, { sunLight, hemiLight, rimLight, scene, fog, dayNightEnabled: true });
+  const daySunY = sunLight.position.y;
+  built.update(0.016, 70.0, { sunLight, hemiLight, rimLight, scene, fog, dayNightEnabled: true });
+  assert.notEqual(sunLight.position.y, daySunY);
+  built.dispose();
+});

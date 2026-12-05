@@ -7,8 +7,15 @@ import {
   type ProductMilestone,
 } from '../game/opening/openingFlow';
 
+import {
+  getCharacterClassDef,
+  getEnvironmentalSuitDef,
+  type CharacterProfile,
+} from '../game/characters/core/characterTypes';
+
 interface CatalogMorphsPanelProps {
   telemetry: TomasPlayerTelemetry;
+  characterProfile?: CharacterProfile;
   discoveries: readonly DiscoveryEntry[];
   milestones: readonly ProductMilestone[];
   activePlanetName?: string;
@@ -21,6 +28,7 @@ interface CatalogMorphsPanelProps {
 
 export function CatalogMorphsPanel({
   telemetry,
+  characterProfile,
   discoveries,
   milestones,
   activePlanetName,
@@ -41,10 +49,12 @@ export function CatalogMorphsPanel({
               Mundo Virtual · PR #98/#104 · Fase 5 (Persistência Privada &amp; Pública)
             </p>
             <h1 className="font-display mt-1 text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
-              Formas Orgânicas, Catálogo Científico &amp; Marcos A–J
+              Exo-Modos do Traje Humano, Catálogo Científico &amp; Marcos A–J
             </h1>
             <p className="mt-1.5 max-w-3xl text-sm text-slate-400">
-              Tomas inicia como Androide Híbrido e desbloqueia formas orgânicas ao mapear organismos nativos sem absorver sua consciência. Descobertas iniciam privadas e só vão ao arquivo público com sua autorização.
+              {characterProfile
+                ? `${characterProfile.name} (${getCharacterClassDef(characterProfile.classId).name} · ${getEnvironmentalSuitDef(characterProfile.equipment.suitEnvId).name}) sincroniza Exo-Modos adaptativos ao mapear organismos nativos. Descobertas iniciam privadas por padrão.`
+                : 'O explorador humano sincroniza Exo-Modos adaptativos ao mapear organismos nativos. Descobertas iniciam privadas e só vão ao arquivo público com sua autorização.'}
             </p>
           </div>
           <button
@@ -57,11 +67,11 @@ export function CatalogMorphsPanel({
           </button>
         </div>
 
-        {/* Formas Orgânicas */}
+        {/* Exo-Modos Adaptativos */}
         <section className="space-y-4">
           <div className="flex items-baseline justify-between">
             <h2 className="font-display text-xl font-semibold text-slate-100">
-              01. Transformação Orgânica de Tomas ({telemetry.unlockedForms.length}/{ORGANIC_FORMS_CATALOG.length} desbloqueadas)
+              01. Exo-Modos Adaptativos do Traje ({telemetry.unlockedForms.length}/{ORGANIC_FORMS_CATALOG.length} desbloqueados)
             </h2>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

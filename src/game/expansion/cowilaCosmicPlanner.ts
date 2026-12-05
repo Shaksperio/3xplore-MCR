@@ -68,7 +68,15 @@ const DEFAULT_ROSTER: Array<{ id: string; name: string; profession: AgentProfess
 ];
 
 export function createInitialWorldSociety(planet: PlanetDefinition): WorldSocietyState {
-  const isAdvanced = planet.civilizationEra === 'Colônia' || planet.civilizationEra === 'Metrópole';
+  const hasCivilization = planet.civilizationProfile
+    ? planet.civilizationProfile.hasCivilization
+    : planet.civilizationEra !== 'Selvagem';
+  const isAdvanced =
+    hasCivilization &&
+    (planet.civilizationEra === 'Colônia' ||
+      planet.civilizationEra === 'Metrópole' ||
+      planet.civilizationEra === 'Ascendida');
+
   const starterPlacements: ReadyConstructionPlacement[] =
     planet.id === 'planet-001'
       ? [
@@ -83,28 +91,30 @@ export function createInitialWorldSociety(planet: PlanetDefinition): WorldSociet
             rotationY: -0.35,
           },
         ]
-      : [
-          {
-            projectId: `${planet.id}:starter-base`,
-            placementIndex: 0,
-            assetId: 'module_shelter_basic',
-            worldId: planet.id,
-            sectorId: `${planet.id}:sector-alpha`,
-            x: planet.spawn.x + 6,
-            z: planet.spawn.z - 5,
-            rotationY: -0.35,
-          },
-          {
-            projectId: `${planet.id}:starter-base`,
-            placementIndex: 1,
-            assetId: 'module_solar_array',
-            worldId: planet.id,
-            sectorId: `${planet.id}:sector-alpha`,
-            x: planet.spawn.x + 10.5,
-            z: planet.spawn.z - 6.5,
-            rotationY: 0.2,
-          },
-        ];
+      : hasCivilization
+        ? [
+            {
+              projectId: `${planet.id}:starter-base`,
+              placementIndex: 0,
+              assetId: 'module_shelter_basic',
+              worldId: planet.id,
+              sectorId: `${planet.id}:sector-alpha`,
+              x: planet.spawn.x + 6,
+              z: planet.spawn.z - 5,
+              rotationY: -0.35,
+            },
+            {
+              projectId: `${planet.id}:starter-base`,
+              placementIndex: 1,
+              assetId: 'module_solar_array',
+              worldId: planet.id,
+              sectorId: `${planet.id}:sector-alpha`,
+              x: planet.spawn.x + 10.5,
+              z: planet.spawn.z - 6.5,
+              rotationY: 0.2,
+            },
+          ]
+        : [];
 
   if (isAdvanced) {
     starterPlacements.push({

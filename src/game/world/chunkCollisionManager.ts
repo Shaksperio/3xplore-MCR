@@ -61,6 +61,33 @@ export function computeChunkKey(x: number, z: number, chunkSize = 36): string {
   return `${cx}:${cz}`;
 }
 
+export function hashChunkCoords(seed: number, cx: number, cz: number, salt = 0): number {
+  let h = (seed ^ Math.imul(cx, 374761393) ^ Math.imul(cz, 668265263) ^ Math.imul(salt, 1442695041)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 2246822519) >>> 0;
+  return (h ^ (h >>> 13)) >>> 0;
+}
+
+export function createChunkRng(planetSeed: number, cx: number, cz: number, salt = 0): () => number {
+  let state = hashChunkCoords(planetSeed, cx, cz, salt) || 0x9e3779b9;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function makeChunkObjectId(
+  planetId: string,
+  cx: number,
+  cz: number,
+  kind: string,
+  slot: number,
+): string {
+  return `${planetId}:c:${cx}:${cz}:${kind}:${slot}`;
+}
+
 export interface ColliderScale {
   x: number;
   y: number;
@@ -336,6 +363,30 @@ export class ColliderRegistry {
   markPermanentlyDisabled(id: string): void {
     this.manuallyDisabledIds.add(id);
     this.setColliderEnabled(id, false);
+  }
+
+  isPermanentlyDisabled(id: string): boolean {
+    return this.manuallyDisabledIds.has(id);
+  }
+
+  /**
+   * Remove completamente colisores de um chunk descarregado (preservando `manuallyDisabledIds`
+   * para que objetos coletados/destruídos nunca reapareçam ao recarregar o chunk).
+   */
+  removeByChunkKey(chunkKey: string): number {
+    let removed = 0;
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const c = this.items[i];
+      if (c.tag === 'island' || c.tag === 'bridge' || c.tag === 'platform' || c.tag === 'ship' || c.tag === 'portal') {
+        continue;
+      }
+      if (c.chunkKey === chunkKey) {
+        this.byId.delete(c.id);
+        this.items.splice(i, 1);
+        removed++;
+      }
+    }
+    return removed;
   }
 
   removeByPrefix(prefix: string): void {
@@ -793,56 +844,134 @@ interface TerrainChunkRecord {
 }
 
 /**
- * Gerencia terreno dividido em chunks 36x36m com 3 níveis de LOD e saias de borda (skirts)
- * que eliminam completamente frestas ou buracos nas junções entre chunks de LOD distintos.
+ * Gerencia terreno dividido em chunks 36x36m com 3 níveis de LOD, saias de borda (skirts),
+ * cache LRU de geometrias, orçamento incremental por frame (zero travamento de câmera) e
+ * streaming contínuo ao redor do jogador para planetas extensos.
  */
 export class ChunkGridManager {
   readonly group = new THREE.Group();
   private readonly chunks: TerrainChunkRecord[] = [];
+  private readonly chunksByKey = new Map<string, TerrainChunkRecord>();
+  private readonly geometryCache = new Map<string, THREE.BufferGeometry>();
+  private readonly maxCacheEntries: number;
   private readonly chunkSize: number;
   private readonly material: THREE.MeshStandardMaterial;
   private readonly heightAt: (x: number, z: number) => number;
+  private readonly streaming: boolean;
+  private readonly loadRadiusMeters: number;
+  private readonly unloadRadiusMeters: number;
+  private readonly maxRebuildsPerFrame: number;
   private lastAnchorX = Number.NaN;
   private lastAnchorZ = Number.NaN;
+  private hasInitialLoad = false;
 
   constructor(params: {
     worldHalfExtent?: number;
     chunkSize?: number;
     material: THREE.MeshStandardMaterial;
     heightAt: (x: number, z: number) => number;
+    streaming?: boolean;
+    loadRadiusMeters?: number;
+    unloadRadiusMeters?: number;
+    maxRebuildsPerFrame?: number;
+    maxCacheEntries?: number;
   }) {
     const half = params.worldHalfExtent ?? 108;
     this.chunkSize = params.chunkSize ?? 36;
     this.material = params.material;
     this.heightAt = params.heightAt;
+    this.streaming = params.streaming ?? false;
+    this.loadRadiusMeters = params.loadRadiusMeters ?? 144;
+    this.unloadRadiusMeters = params.unloadRadiusMeters ?? 186;
+    this.maxRebuildsPerFrame = params.maxRebuildsPerFrame ?? 2;
+    this.maxCacheEntries = params.maxCacheEntries ?? 96;
     this.group.name = 'terrain-chunks';
 
-    const gridRadius = Math.ceil(half / this.chunkSize);
-    for (let cx = -gridRadius; cx < gridRadius; cx++) {
-      for (let cz = -gridRadius; cz < gridRadius; cz++) {
-        const centerX = (cx + 0.5) * this.chunkSize;
-        const centerZ = (cz + 0.5) * this.chunkSize;
-        const initSegs = Math.hypot(centerX, centerZ) < 55 ? 20 : 8;
-        const geo = this.buildChunkGeometry(centerX, centerZ, initSegs);
-        const mesh = new THREE.Mesh(geo, this.material);
-        mesh.position.set(centerX, 0, centerZ);
-        mesh.receiveShadow = true;
-        this.group.add(mesh);
-        this.chunks.push({
-          key: `${cx}:${cz}`,
-          cx,
-          cz,
-          centerX,
-          centerZ,
-          lodSegments: initSegs,
-          mesh,
-        });
+    if (!this.streaming) {
+      const gridRadius = Math.ceil(half / this.chunkSize);
+      for (let cx = -gridRadius; cx < gridRadius; cx++) {
+        for (let cz = -gridRadius; cz < gridRadius; cz++) {
+          const centerX = (cx + 0.5) * this.chunkSize;
+          const centerZ = (cz + 0.5) * this.chunkSize;
+          const initSegs = Math.hypot(centerX, centerZ) < 55 ? 20 : 8;
+          this.ensureChunkAt(cx, cz, initSegs);
+        }
       }
+      this.hasInitialLoad = true;
     }
   }
 
   getChunks(): readonly TerrainChunkRecord[] {
     return this.chunks;
+  }
+
+  getChunkCount(): number {
+    return this.chunks.length;
+  }
+
+  private getOrBuildChunkGeometry(
+    cx: number,
+    cz: number,
+    centerX: number,
+    centerZ: number,
+    segments: number,
+  ): THREE.BufferGeometry {
+    const cacheKey = `${cx}:${cz}:${segments}`;
+    const existing = this.geometryCache.get(cacheKey);
+    if (existing) {
+      // Atualiza LRU movendo para o fim do Map
+      this.geometryCache.delete(cacheKey);
+      this.geometryCache.set(cacheKey, existing);
+      return existing;
+    }
+
+    const built = this.buildChunkGeometry(centerX, centerZ, segments);
+    this.geometryCache.set(cacheKey, built);
+
+    if (this.geometryCache.size > this.maxCacheEntries) {
+      const activeGeos = new Set(this.chunks.map((c) => c.mesh.geometry));
+      for (const [oldKey, oldGeo] of this.geometryCache) {
+        if (this.geometryCache.size <= this.maxCacheEntries) break;
+        if (!activeGeos.has(oldGeo)) {
+          this.geometryCache.delete(oldKey);
+          oldGeo.dispose();
+        }
+      }
+    }
+    return built;
+  }
+
+  private ensureChunkAt(cx: number, cz: number, segments: number): TerrainChunkRecord {
+    const key = `${cx}:${cz}`;
+    const existing = this.chunksByKey.get(key);
+    if (existing) return existing;
+
+    const centerX = (cx + 0.5) * this.chunkSize;
+    const centerZ = (cz + 0.5) * this.chunkSize;
+    const geo = this.getOrBuildChunkGeometry(cx, cz, centerX, centerZ, segments);
+    const mesh = new THREE.Mesh(geo, this.material);
+    mesh.position.set(centerX, 0, centerZ);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    const record: TerrainChunkRecord = {
+      key,
+      cx,
+      cz,
+      centerX,
+      centerZ,
+      lodSegments: segments,
+      mesh,
+    };
+    this.chunksByKey.set(key, record);
+    this.chunks.push(record);
+    return record;
+  }
+
+  private unloadChunkRecord(index: number): void {
+    const rec = this.chunks[index];
+    this.group.remove(rec.mesh);
+    this.chunksByKey.delete(rec.key);
+    this.chunks.splice(index, 1);
   }
 
   private buildChunkGeometry(centerX: number, centerZ: number, segments: number): THREE.BufferGeometry {
@@ -926,13 +1055,83 @@ export class ChunkGridManager {
     return geo;
   }
 
-  update(playerX: number, playerZ: number): void {
-    if (!Number.isNaN(this.lastAnchorX) && Math.hypot(playerX - this.lastAnchorX, playerZ - this.lastAnchorZ) < 8) {
+  update(playerX: number, playerZ: number, forceImmediate = false): void {
+    const moved =
+      Number.isNaN(this.lastAnchorX) ||
+      Math.hypot(playerX - this.lastAnchorX, playerZ - this.lastAnchorZ) >= 6;
+
+    if (!forceImmediate && !moved) {
       return;
     }
     this.lastAnchorX = playerX;
     this.lastAnchorZ = playerZ;
 
+    if (this.streaming) {
+      const pcx = Math.floor(playerX / this.chunkSize);
+      const pcz = Math.floor(playerZ / this.chunkSize);
+      const chunkSpan = Math.ceil(this.loadRadiusMeters / this.chunkSize);
+      const immediateLoad = forceImmediate || !this.hasInitialLoad;
+
+      // Descarrega chunks distantes além de unloadRadiusMeters
+      for (let i = this.chunks.length - 1; i >= 0; i--) {
+        const c = this.chunks[i];
+        const dist = Math.hypot(c.centerX - playerX, c.centerZ - playerZ);
+        if (dist > this.unloadRadiusMeters) {
+          this.unloadChunkRecord(i);
+        }
+      }
+
+      // Garante criação dos chunks dentro do raio de carga ordenados do mais próximo ao mais distante
+      const pendingCoords: Array<{ cx: number; cz: number; dist: number; segs: number }> = [];
+      for (let cx = pcx - chunkSpan; cx <= pcx + chunkSpan; cx++) {
+        for (let cz = pcz - chunkSpan; cz <= pcz + chunkSpan; cz++) {
+          const centerX = (cx + 0.5) * this.chunkSize;
+          const centerZ = (cz + 0.5) * this.chunkSize;
+          const dist = Math.hypot(centerX - playerX, centerZ - playerZ);
+          if (dist <= this.loadRadiusMeters) {
+            const desiredSegs = dist <= 54 ? 22 : dist <= 104 ? 12 : 6;
+            const key = `${cx}:${cz}`;
+            const cur = this.chunksByKey.get(key);
+            if (!cur || cur.lodSegments !== desiredSegs) {
+              pendingCoords.push({ cx, cz, dist, segs: desiredSegs });
+            }
+          }
+        }
+      }
+
+      pendingCoords.sort((a, b) => a.dist - b.dist);
+      let budget = immediateLoad ? pendingCoords.length : Math.max(this.maxRebuildsPerFrame, 4);
+      for (const item of pendingCoords) {
+        const key = `${item.cx}:${item.cz}`;
+        const cur = this.chunksByKey.get(key);
+        if (!cur) {
+          this.ensureChunkAt(item.cx, item.cz, item.segs);
+          budget -= 1;
+        } else if (cur.lodSegments !== item.segs && budget > 0) {
+          const nextGeo = this.getOrBuildChunkGeometry(
+            item.cx,
+            item.cz,
+            cur.centerX,
+            cur.centerZ,
+            item.segs,
+          );
+          cur.mesh.geometry = nextGeo;
+          cur.lodSegments = item.segs;
+          budget -= 1;
+        }
+        if (budget <= 0 && !immediateLoad) break;
+      }
+
+      for (const c of this.chunks) {
+        const dist = Math.hypot(c.centerX - playerX, c.centerZ - playerZ);
+        c.mesh.visible = dist <= this.loadRadiusMeters + this.chunkSize * 0.6;
+      }
+      this.hasInitialLoad = true;
+      return;
+    }
+
+    let rebuilds = 0;
+    const maxRebuilds = forceImmediate ? this.chunks.length : Math.max(this.maxRebuildsPerFrame, 4);
     for (const c of this.chunks) {
       const dist = Math.hypot(c.centerX - playerX, c.centerZ - playerZ);
       const desiredVisible = dist <= 165;
@@ -940,19 +1139,214 @@ export class ChunkGridManager {
       if (!desiredVisible) continue;
 
       const desiredSegs = dist <= 52 ? 22 : dist <= 96 ? 12 : 6;
-      if (desiredSegs !== c.lodSegments) {
-        const nextGeo = this.buildChunkGeometry(c.centerX, c.centerZ, desiredSegs);
-        c.mesh.geometry.dispose();
+      if (desiredSegs !== c.lodSegments && rebuilds < maxRebuilds) {
+        const nextGeo = this.getOrBuildChunkGeometry(c.cx, c.cz, c.centerX, c.centerZ, desiredSegs);
         c.mesh.geometry = nextGeo;
         c.lodSegments = desiredSegs;
+        rebuilds++;
       }
     }
   }
 
   dispose(): void {
+    const disposed = new Set<THREE.BufferGeometry>();
     for (const c of this.chunks) {
-      c.mesh.geometry.dispose();
+      this.group.remove(c.mesh);
+      if (!disposed.has(c.mesh.geometry)) {
+        disposed.add(c.mesh.geometry);
+        c.mesh.geometry.dispose();
+      }
     }
+    for (const geo of this.geometryCache.values()) {
+      if (!disposed.has(geo)) {
+        disposed.add(geo);
+        geo.dispose();
+      }
+    }
+    this.geometryCache.clear();
+    this.chunksByKey.clear();
     this.chunks.length = 0;
+  }
+}
+
+export interface LoadedChunkRecord<TPayload> {
+  key: string;
+  cx: number;
+  cz: number;
+  payload: TPayload;
+  objectIds: string[];
+}
+
+export interface ChunkBuildContext {
+  chunkKey: string;
+  cx: number;
+  cz: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  /**
+   * Registra um ID único para o objeto gerado neste chunk.
+   * Retorna `false` se o objeto já foi coletado/removido permanentemente ou já está ativo
+   * (impedindo duplicação em fronteiras de chunks e respawn indevido).
+   */
+  tryClaimObject: (objectId: string, worldX: number, worldZ: number) => boolean;
+}
+
+/**
+ * Gerenciador determinístico de conteúdo por chunk (flora, minerais, rochas, ruínas):
+ * - Geração 100% determinística via `(planetSeed, cx, cz)` independente da ordem de caminhada
+ * - Deduplicação estrita por ID global e fronteira espacial `[minX, maxX) × [minZ, maxZ)`
+ * - Persistência de objetos coletados/destruídos entre descarregamento e recarregamento
+ * - Sincronia automática de remoção de colisores no descarregamento de chunk
+ */
+export class ChunkContentStreamer<TPayload> {
+  readonly chunkSize: number;
+  readonly loadRadiusChunks: number;
+  readonly unloadRadiusChunks: number;
+  private readonly loaded = new Map<string, LoadedChunkRecord<TPayload>>();
+  private readonly activeObjectIds = new Set<string>();
+  private readonly depletedObjectIds = new Set<string>();
+  private readonly colliders?: ColliderRegistry;
+  private lastPlayerChunkKey = '';
+
+  constructor(params: {
+    chunkSize?: number;
+    loadRadiusChunks?: number;
+    unloadRadiusChunks?: number;
+    colliders?: ColliderRegistry;
+    initialDepletedIds?: Iterable<string>;
+  }) {
+    this.chunkSize = params.chunkSize ?? 36;
+    this.loadRadiusChunks = params.loadRadiusChunks ?? 3;
+    this.unloadRadiusChunks = Math.max(this.loadRadiusChunks + 1, params.unloadRadiusChunks ?? 4);
+    this.colliders = params.colliders;
+    if (params.initialDepletedIds) {
+      for (const id of params.initialDepletedIds) {
+        this.depletedObjectIds.add(id);
+      }
+    }
+  }
+
+  getLoadedChunkKeys(): string[] {
+    return Array.from(this.loaded.keys()).sort();
+  }
+
+  getLoadedChunk(key: string): LoadedChunkRecord<TPayload> | undefined {
+    return this.loaded.get(key);
+  }
+
+  getActiveObjectIds(): ReadonlySet<string> {
+    return this.activeObjectIds;
+  }
+
+  getDepletedObjectIds(): ReadonlySet<string> {
+    return this.depletedObjectIds;
+  }
+
+  markDepleted(objectId: string): void {
+    this.depletedObjectIds.add(objectId);
+    this.colliders?.markPermanentlyDisabled(objectId);
+  }
+
+  update(
+    playerX: number,
+    playerZ: number,
+    handlers: {
+      onLoadChunk: (ctx: ChunkBuildContext) => TPayload;
+      onUnloadChunk?: (record: LoadedChunkRecord<TPayload>) => void;
+    },
+    options?: { force?: boolean; maxLoadsPerUpdate?: number },
+  ): { loadedNow: string[]; unloadedNow: string[] } {
+    const pcx = Math.floor(playerX / this.chunkSize);
+    const pcz = Math.floor(playerZ / this.chunkSize);
+    const playerChunkKey = `${pcx}:${pcz}`;
+    const loadedNow: string[] = [];
+    const unloadedNow: string[] = [];
+
+    if (!options?.force && playerChunkKey === this.lastPlayerChunkKey && this.loaded.size > 0) {
+      return { loadedNow, unloadedNow };
+    }
+    this.lastPlayerChunkKey = playerChunkKey;
+
+    // 1. Descarrega chunks além de unloadRadiusChunks (Chebyshev / radial)
+    for (const [key, rec] of this.loaded.entries()) {
+      const dCx = Math.abs(rec.cx - pcx);
+      const dCz = Math.abs(rec.cz - pcz);
+      if (Math.max(dCx, dCz) > this.unloadRadiusChunks) {
+        for (const objId of rec.objectIds) {
+          this.activeObjectIds.delete(objId);
+        }
+        handlers.onUnloadChunk?.(rec);
+        this.colliders?.removeByChunkKey(key);
+        this.loaded.delete(key);
+        unloadedNow.push(key);
+      }
+    }
+
+    // 2. Lista chunks ausentes dentro de loadRadiusChunks ordenados do mais próximo
+    const candidates: Array<{ cx: number; cz: number; key: string; distSq: number }> = [];
+    for (let cx = pcx - this.loadRadiusChunks; cx <= pcx + this.loadRadiusChunks; cx++) {
+      for (let cz = pcz - this.loadRadiusChunks; cz <= pcz + this.loadRadiusChunks; cz++) {
+        const key = `${cx}:${cz}`;
+        if (this.loaded.has(key)) continue;
+        const dCx = cx - pcx;
+        const dCz = cz - pcz;
+        candidates.push({ cx, cz, key, distSq: dCx * dCx + dCz * dCz });
+      }
+    }
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
+    const limit = options?.force
+      ? candidates.length
+      : options?.maxLoadsPerUpdate ?? candidates.length;
+
+    for (let i = 0; i < Math.min(limit, candidates.length); i++) {
+      const { cx, cz, key } = candidates[i];
+      const minX = cx * this.chunkSize;
+      const maxX = (cx + 1) * this.chunkSize;
+      const minZ = cz * this.chunkSize;
+      const maxZ = (cz + 1) * this.chunkSize;
+      const claimedIds: string[] = [];
+
+      const ctx: ChunkBuildContext = {
+        chunkKey: key,
+        cx,
+        cz,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        tryClaimObject: (objectId: string, worldX: number, worldZ: number) => {
+          if (worldX < minX || worldX >= maxX || worldZ < minZ || worldZ >= maxZ) {
+            return false;
+          }
+          if (this.depletedObjectIds.has(objectId) || this.activeObjectIds.has(objectId)) {
+            return false;
+          }
+          this.activeObjectIds.add(objectId);
+          claimedIds.push(objectId);
+          return true;
+        },
+      };
+
+      const payload = handlers.onLoadChunk(ctx);
+      this.loaded.set(key, { key, cx, cz, payload, objectIds: claimedIds });
+      loadedNow.push(key);
+    }
+
+    return { loadedNow, unloadedNow };
+  }
+
+  dispose(onUnloadChunk?: (record: LoadedChunkRecord<TPayload>) => void): void {
+    for (const [key, rec] of this.loaded.entries()) {
+      for (const objId of rec.objectIds) {
+        this.activeObjectIds.delete(objId);
+      }
+      onUnloadChunk?.(rec);
+      this.colliders?.removeByChunkKey(key);
+    }
+    this.loaded.clear();
+    this.activeObjectIds.clear();
   }
 }

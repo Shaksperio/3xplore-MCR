@@ -19,6 +19,7 @@ import {
   Search,
   Sparkles,
   Swords,
+  UserCheck,
   Volume2,
   VolumeX,
   Wrench,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AtbCombatModal } from './components/AtbCombatModal';
 import { CatalogMorphsPanel } from './components/CatalogMorphsPanel';
+import { CharacterSelectionScreen } from './components/CharacterSelectionScreen';
 import { CowilaSocietyPanel } from './components/CowilaSocietyPanel';
 import { FleetPortalPanel } from './components/FleetPortalPanel';
 import { MasterPlanGovernancePanel } from './components/MasterPlanGovernancePanel';
@@ -39,6 +41,15 @@ import {
   type TouchControlState,
   type ViewportMode,
 } from './components/SpaceViewport';
+import {
+  applyBuildCostDiscount,
+  computeCharacterGameplayBonuses,
+  getCharacterClassDef,
+  getEnvironmentalSuitDef,
+  type CharacterProfile,
+} from './game/characters/core/characterTypes';
+import { createDefaultCharacterProfile } from './game/characters/creator/characterCreator';
+import { computeEnvironmentalSuitMitigation } from './game/characters/integration/characterAdapters';
 import {
   createAtbEncounter,
   type AtbCombatState,
@@ -123,8 +134,12 @@ import {
   type OrganicFormId,
 } from './game/opening/openingFlow';
 import {
+  DEFAULT_AAA_GRAPHICS_SETTINGS,
   probeGraphicsCapabilities,
-  resolveGraphicsProfile,
+  qualityPresetToCngMode,
+  resolveAaaGraphicsProfile,
+  stepDownQualityPreset,
+  type AaaGraphicsSettings,
   type CngMode,
 } from './game/rendering/cng';
 import {
@@ -250,6 +265,9 @@ export default function App() {
       ecologyByWorld: {} as Record<string, PlanetEcologyState>,
       fleetExpeditions: [] as FleetExpedition[],
       combatStats: { battlesWon: 0, peacefulPacifications: 0, retreats: 0 } as CombatLogStats,
+      characterProfile: createDefaultCharacterProfile(),
+      savedCharacters: [] as CharacterProfile[],
+      aaaGraphics: DEFAULT_AAA_GRAPHICS_SETTINGS,
     };
     const loaded = loadSavedGameState(defaults) ?? { ...defaults, schemaVersion: 3, savedAt: 0 };
     if (loaded.autonomous?.enabled && loaded.savedAt > 0) {
@@ -274,6 +292,20 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('explore');
   const [viewportSubMode, setViewportSubMode] = useState<ViewportMode>('planet');
   const [cngMode, setCngMode] = useState<CngMode>(savedBoot.cngMode);
+  const [aaaGraphics, setAaaGraphics] = useState<AaaGraphicsSettings>(
+    savedBoot.aaaGraphics ?? DEFAULT_AAA_GRAPHICS_SETTINGS,
+  );
+  const [characterProfile, setCharacterProfile] = useState<CharacterProfile>(
+    () => savedBoot.characterProfile ?? createDefaultCharacterProfile(),
+  );
+  const [savedCharacters, setSavedCharacters] = useState<CharacterProfile[]>(
+    () => savedBoot.savedCharacters ?? [],
+  );
+  const [characterScreenOpen, setCharacterScreenOpen] = useState<boolean>(
+    () => savedBoot.savedAt === 0,
+  );
+  const [suitWarning, setSuitWarning] = useState<string | null>(null);
+  const lowFpsStreakRef = useRef(0);
   const [mcr, setMcr] = useState<McrCosmologyState>(savedBoot.mcr);
   const [exploredUniverseIds, setExploredUniverseIds] = useState<string[]>(
     savedBoot.exploredUniverseIds ?? [savedBoot.mcr.activeUniverseId],
@@ -355,9 +387,14 @@ export default function App() {
     null,
   );
 
+  const characterBonuses = useMemo(
+    () => computeCharacterGameplayBonuses(characterProfile),
+    [characterProfile],
+  );
+
   const cngProfile = useMemo(
-    () => resolveGraphicsProfile(cngMode, capabilities),
-    [cngMode, capabilities],
+    () => resolveAaaGraphicsProfile(aaaGraphics, capabilities),
+    [aaaGraphics, capabilities],
   );
 
   const activeUniverseNode = mcr.universes[mcr.activeUniverseId];
@@ -773,9 +810,14 @@ export default function App() {
       ecologyByWorld,
       fleetExpeditions,
       combatStats,
+      characterProfile,
+      savedCharacters,
+      aaaGraphics,
     }),
     [
+      aaaGraphics,
       autonomous,
+      characterProfile,
       cngMode,
       combatStats,
       discoveries,
@@ -784,6 +826,7 @@ export default function App() {
       fleetExpeditions,
       mcr,
       opening,
+      savedCharacters,
       societiesByWorld,
       spacecraft,
       telemetry,
@@ -1057,7 +1100,8 @@ export default function App() {
 
   // Decolagem para Voo Espacial Orbital
   const handleTakeoffSpacecraft = useCallback(() => {
-    const fuelCost = spacecraft.unlockedTechIds.includes('ship-thruster-mk1') ? 6 : 10;
+    const rawFuelCost = spacecraft.unlockedTechIds.includes('ship-thruster-mk1') ? 6 : 10;
+    const fuelCost = Math.max(3, Math.round(rawFuelCost / characterBonuses.shipFuelEfficiencyMultiplier));
     if (spacecraft.fuel < fuelCost) {
       pushNotice('Combustível insuficiente para decolagem! Reabasteça no painel Nave & Portais.', 'warn');
       return;
@@ -1075,7 +1119,13 @@ export default function App() {
       `Decolagem de ${activePlanet.name} confirmada! Use WASD para pilotar e clique em um planeta para pousar.`,
       'success',
     );
-  }, [activePlanet.name, pushNotice, spacecraft.fuel, spacecraft.unlockedTechIds]);
+  }, [
+    activePlanet.name,
+    characterBonuses.shipFuelEfficiencyMultiplier,
+    pushNotice,
+    spacecraft.fuel,
+    spacecraft.unlockedTechIds,
+  ]);
 
   const handleLandFromFlight = useCallback(
     (targetPlanet: PlanetDefinition) => {
@@ -1085,7 +1135,7 @@ export default function App() {
     [handleTravelToPlanet],
   );
 
-  // Catalogação científica + desbloqueio automático de Formas Orgânicas e Ciclo Inicial
+  // Catalogação científica + desbloqueio automático de Exo-Modos e Ciclo Inicial
   const handleScanDiscovery = useCallback(
     (entry: Omit<DiscoveryEntry, 'scannedAt'>) => {
       let newlyAdded = false;
@@ -1099,7 +1149,9 @@ export default function App() {
       });
 
       const bioMultiplier = spacecraft.unlockedTechIds.includes('scanner-bio-array') ? 1.35 : 1.0;
-      const bonusCredits = Math.round(entry.rewardCredits * bioMultiplier);
+      const bonusCredits = Math.round(
+        entry.rewardCredits * bioMultiplier * characterBonuses.scanRewardMultiplier,
+      );
 
       // Verifica se conclui o ciclo de abertura no Planeta 001 ou desbloqueia nova forma orgânica
       let unlockedNow: OrganicFormId | undefined = entry.unlocksFormId;
@@ -1177,7 +1229,7 @@ export default function App() {
       if (unlockedNow && !telemetry.unlockedForms.includes(unlockedNow)) {
         const fDef = getOrganicFormDef(unlockedNow);
         pushNotice(
-          `${entry.name} mapeado! Nova forma desbloqueada: ${fDef.name} (privado até publicação voluntária).`,
+          `${entry.name} mapeado! Novo Exo-Modo desbloqueado: ${fDef.name} (privado até publicação voluntária).`,
           'success',
         );
       } else if (newlyAdded || entry.kind === 'fauna') {
@@ -1187,7 +1239,13 @@ export default function App() {
         );
       }
     },
-    [discoveries.length, pushNotice, spacecraft.unlockedTechIds, telemetry.unlockedForms],
+    [
+      characterBonuses.scanRewardMultiplier,
+      discoveries.length,
+      pushNotice,
+      spacecraft.unlockedTechIds,
+      telemetry.unlockedForms,
+    ],
   );
 
   const handleHarvestResource = useCallback(
@@ -1235,24 +1293,72 @@ export default function App() {
       }
 
       const formSpec = getOrganicFormDef(telemetry.activeFormId);
+      const suitMitigation = computeEnvironmentalSuitMitigation(characterProfile, activePlanet);
+      const pressureBar = activePlanet.atmosphere?.pressureBar ?? 1.0;
+      const isVacuumOrToxic =
+        pressureBar < 0.05 ||
+        activePlanet.toxicityLevel >= 40 ||
+        activePlanet.weather === 'acid_rain' ||
+        activePlanet.weather === 'acid_warning';
+      const isExtremeThermal =
+        activePlanet.temperatureC <= -15 ||
+        activePlanet.temperatureC >= 55 ||
+        activePlanet.weather === 'freezing' ||
+        activePlanet.weather === 'snow';
+      const warmthDelta = isExtremeThermal ? -0.95 * (1 - suitMitigation.thermalProtection) : 0.45;
+      const oxygenDelta = isVacuumOrToxic ? -1.1 * (1 - suitMitigation.oxygenRetention) : 0.65;
+      setSuitWarning(isSheltered ? null : suitMitigation.warningLabel);
+
       setTelemetry((prev) => {
-        const rawDrop = 1.3 * (1 - formSpec.hazardResistance);
-        const deltaShield = isSheltered ? 3.8 : hazardActive ? -rawDrop : 1.5;
+        const envHazard = hazardActive || Boolean(suitMitigation.warningLabel);
+        const rawShieldDrop =
+          (hazardActive ? 1.15 : 0.75) *
+          (1 - formSpec.hazardResistance * 0.5) *
+          (1 - suitMitigation.hazardMitigation);
+        const deltaShield = isSheltered ? 4.2 : envHazard ? -rawShieldDrop : 1.8;
         const nextShield = Math.max(
           0,
           Math.min(prev.maxHazardShield, prev.hazardShield + deltaShield),
         );
-        return nextShield === prev.hazardShield ? prev : { ...prev, hazardShield: nextShield };
+
+        const nextWarmth = Math.max(
+          0,
+          Math.min(prev.maxWarmth, prev.warmth + (isSheltered ? 3.5 : warmthDelta)),
+        );
+        const nextOxygen = Math.max(
+          0,
+          Math.min(prev.maxOxygen, prev.oxygen + (isSheltered ? 5.0 : oxygenDelta)),
+        );
+
+        let nextHealth = prev.health;
+        if (!isSheltered && (nextOxygen <= 0 || nextWarmth <= 0 || (envHazard && nextShield <= 0))) {
+          nextHealth = Math.max(0, prev.health - 2.2);
+        } else if (isSheltered) {
+          nextHealth = Math.min(prev.maxHealth, prev.health + 4.0);
+        }
+
+        if (nextHealth <= 0) {
+          nextHealth = prev.maxHealth;
+        }
+
+        return {
+          ...prev,
+          hazardShield: Number(nextShield.toFixed(1)),
+          warmth: Number(nextWarmth.toFixed(1)),
+          oxygen: Number(nextOxygen.toFixed(1)),
+          health: Number(nextHealth.toFixed(1)),
+        };
       });
     },
-    [activePlanet.spawn.x, activePlanet.spawn.z, opening.phase, telemetry.activeFormId],
+    [activePlanet, characterProfile, opening.phase, telemetry.activeFormId],
   );
 
   const handleQuickBuildPlace = useCallback(() => {
     const def = getModuleDef(selectedQuickModule);
     if (!def) return;
+    const effectiveCost = applyBuildCostDiscount(def.cost, characterProfile);
 
-    for (const [res, amt] of Object.entries(def.cost) as Array<[ResourceId, number]>) {
+    for (const [res, amt] of Object.entries(effectiveCost) as Array<[ResourceId, number]>) {
       if ((telemetry.inventory[res] ?? 0) < amt) {
         pushNotice(`Recursos insuficientes: precisa ${amt} ${res}.`, 'warn');
         return;
@@ -1284,7 +1390,7 @@ export default function App() {
     setSocietiesByWorld((prev) => ({ ...prev, [activePlanet.id]: completedState }));
     setTelemetry((prev) => {
       const nextInv = { ...prev.inventory };
-      for (const [res, amt] of Object.entries(def.cost) as Array<[ResourceId, number]>) {
+      for (const [res, amt] of Object.entries(effectiveCost) as Array<[ResourceId, number]>) {
         nextInv[res] = Math.max(0, (nextInv[res] ?? 0) - amt);
       }
       return { ...prev, inventory: nextInv };
@@ -1301,7 +1407,7 @@ export default function App() {
       ),
     }));
     pushNotice(`${def.displayName} implantado na cena 3D de ${activePlanet.name}.`, 'success');
-  }, [activePlanet, activeSociety, discoveries.length, playerCoords.x, playerCoords.z, pushNotice, selectedQuickModule, telemetry.inventory]);
+  }, [activePlanet, activeSociety, characterProfile, discoveries.length, playerCoords.x, playerCoords.z, pushNotice, selectedQuickModule, telemetry.inventory]);
 
   const handleAdvanceTicks = useCallback(
     (ticks: number) => {
@@ -2001,8 +2107,9 @@ export default function App() {
     setCombatStats({ battlesWon: 0, peacefulPacifications: 0, retreats: 0 });
     setViewportSubMode('planet');
     setActiveTab('explore');
+    setCharacterScreenOpen(true);
     setLastSavedAt(null);
-    pushNotice('Missão reiniciada no Planeta 001 (Androide Híbrido a bordo da Nave Alfa).', 'info');
+    pushNotice('Missão reiniciada no Planeta 001. Selecione ou personalize seu explorador humano.', 'info');
   }, [pushNotice]);
 
   const handleExportSaveJson = useCallback(
@@ -2015,6 +2122,9 @@ export default function App() {
       const migrated = importSaveSnapshotJson(jsonText, buildCurrentSaveData());
       if (!migrated) return false;
       setCngMode(migrated.cngMode);
+      if (migrated.aaaGraphics) setAaaGraphics(migrated.aaaGraphics);
+      if (migrated.characterProfile) setCharacterProfile(migrated.characterProfile);
+      if (migrated.savedCharacters) setSavedCharacters(migrated.savedCharacters);
       setOpening(migrated.opening);
       setTelemetry(migrated.telemetry);
       setSpacecraft(migrated.spacecraft);
@@ -2201,7 +2311,16 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCharacterScreenOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-2.5 py-1.5 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-900/60 whitespace-nowrap shrink-0"
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{characterProfile.name.split(' ')[0]}</span>
+            <span className="sm:hidden">Avatar</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -2269,6 +2388,8 @@ export default function App() {
             simTimeSpeedDaysPerSec={simTimeSpeedDaysPerSec}
             resetEpochNonce={resetEpochNonce}
             activeFormId={telemetry.activeFormId}
+            characterProfile={characterProfile}
+            activeAnimAction={activeCombat ? 'combat' : null}
             dualGravityActive={mcr.dualGravityMode === 'dual-repulsivo'}
             spacecraft={spacecraft}
             propulsionMode={propulsionMode}
@@ -2298,7 +2419,21 @@ export default function App() {
             onPlayerMove={handlePlayerMove}
             onFlightTelemetry={(planet, dist, speed) => setFlightNearest({ planet, dist, speed })}
             onFlightSimTelemetry={handleFlightSimTelemetry}
-            onPerformanceSample={(fps, ms) => setFpsStats({ fps, ms })}
+            onPerformanceSample={(fps, ms) => {
+              setFpsStats({ fps, ms });
+              if (aaaGraphics.adaptiveQuality && fps > 0 && fps < 24) {
+                lowFpsStreakRef.current += 1;
+                if (lowFpsStreakRef.current >= 4) {
+                  lowFpsStreakRef.current = 0;
+                  const stepped = stepDownQualityPreset(aaaGraphics.quality);
+                  if (stepped !== aaaGraphics.quality) {
+                    setAaaGraphics((prev) => ({ ...prev, quality: stepped }));
+                  }
+                }
+              } else {
+                lowFpsStreakRef.current = 0;
+              }
+            }}
             onToggleVisor={() => setVisorActive((v) => !v)}
             onToggleMap={() =>
               setViewportSubMode((m) => {
@@ -2555,9 +2690,22 @@ export default function App() {
                 )}
 
                 <div className="flex items-center justify-between text-[11px] text-sky-300">
-                  <span>Forma: {activeFormDef.name}</span>
-                  <span className="font-mono-tabular">{discoveries.length} descobertas</span>
+                  <span className="truncate">
+                    {characterProfile.name} · {getCharacterClassDef(characterProfile.classId).name}
+                  </span>
+                  <span className="font-mono-tabular shrink-0">{discoveries.length} descobertas</span>
                 </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <span className="truncate">{getEnvironmentalSuitDef(characterProfile.equipment.suitEnvId).name}</span>
+                  <span className="font-mono-tabular shrink-0">
+                    O₂ {Math.round(telemetry.oxygen)}% · {Math.round(telemetry.warmth)}°
+                  </span>
+                </div>
+                {suitWarning && (
+                  <div className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[10px] text-amber-200">
+                    {suitWarning}
+                  </div>
+                )}
 
                 <div className="font-mono-tabular flex items-center justify-between gap-2 rounded-md border border-cyan-500/25 bg-cyan-950/25 px-2 py-1 text-[10px] text-cyan-200">
                   <span className="truncate">
@@ -3914,6 +4062,7 @@ export default function App() {
         {activeTab === 'catalog' && (
           <CatalogMorphsPanel
             telemetry={telemetry}
+            characterProfile={characterProfile}
             discoveries={discoveries}
             milestones={milestones}
             activePlanetName={activePlanet.name}
@@ -3921,7 +4070,7 @@ export default function App() {
             combatStats={combatStats}
             onEquipForm={(formId) => {
               setTelemetry((prev) => ({ ...prev, activeFormId: formId }));
-              pushNotice(`Forma equipada: ${getOrganicFormDef(formId).name}`, 'success');
+              pushNotice(`Exo-Modo equipado: ${getOrganicFormDef(formId).name}`, 'success');
             }}
             onTogglePublishDiscovery={handleTogglePublishDiscovery}
             onCloseTo3D={() => setActiveTab('explore')}
@@ -3959,6 +4108,7 @@ export default function App() {
           <MasterPlanGovernancePanel
             cngMode={cngMode}
             cngProfile={cngProfile}
+            aaaGraphics={aaaGraphics}
             capabilities={capabilities}
             fps={fpsStats.fps}
             frameTimeMs={fpsStats.ms}
@@ -3966,7 +4116,20 @@ export default function App() {
             mcr={mcr}
             onChangeCngMode={(m) => {
               setCngMode(m);
+              const nextPreset =
+                m === 'enhanced'
+                  ? 'ultra'
+                  : m === 'balanced'
+                    ? 'alto'
+                    : m === 'compatibility'
+                      ? 'baixo'
+                      : 'auto';
+              setAaaGraphics((prev) => ({ ...prev, quality: nextPreset }));
               pushNotice(`Perfil CNG alterado para: ${m}`, 'info');
+            }}
+            onChangeAaaGraphics={(next) => {
+              setAaaGraphics(next);
+              setCngMode(qualityPresetToCngMode(next.quality));
             }}
             onSaveNow={() => {
               persistCurrentState();
@@ -3983,8 +4146,48 @@ export default function App() {
           <AtbCombatModal
             combat={activeCombat}
             activeFormId={telemetry.activeFormId}
+            characterProfile={characterProfile}
             onUpdateCombat={setActiveCombat}
             onFinishCombat={handleFinishAtbCombat}
+          />
+        )}
+
+        {characterScreenOpen && (
+          <CharacterSelectionScreen
+            initialProfile={characterProfile}
+            savedCharacters={savedCharacters}
+            aaaGraphics={aaaGraphics}
+            isResumeSession={savedBoot.savedAt > 0 || discoveries.length > 0}
+            onChangeAaaGraphics={(next) => {
+              setAaaGraphics(next);
+              setCngMode(qualityPresetToCngMode(next.quality));
+            }}
+            onSaveCharacterToList={(profile) => {
+              setSavedCharacters((prev) => {
+                const exists = prev.some((c) => c.id === profile.id);
+                return exists
+                  ? prev.map((c) => (c.id === profile.id ? profile : c))
+                  : [profile, ...prev];
+              });
+            }}
+            onDeleteSavedCharacter={(id) => {
+              setSavedCharacters((prev) => prev.filter((c) => c.id !== id));
+            }}
+            onConfirmPlay={(chosen) => {
+              setCharacterProfile(chosen);
+              setSavedCharacters((prev) => {
+                if (chosen.sourceKind !== 'custom') return prev;
+                const exists = prev.some((c) => c.id === chosen.id);
+                return exists ? prev.map((c) => (c.id === chosen.id ? chosen : c)) : [chosen, ...prev];
+              });
+              setCharacterScreenOpen(false);
+              setActiveTab('explore');
+              pushNotice(
+                `Explorador ativo: ${chosen.name} (${getCharacterClassDef(chosen.classId).name}) · Qualidade ${cngProfile.qualityPresetLabel}`,
+                'success',
+              );
+            }}
+            onClose={() => setCharacterScreenOpen(false)}
           />
         )}
       </main>

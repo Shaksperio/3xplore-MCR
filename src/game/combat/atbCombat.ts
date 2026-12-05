@@ -3,6 +3,7 @@
  * Suporta encontros planetários (predadores de bioma, Sentinelas) e encontros orbitais no espaço.
  */
 
+import type { CharacterCombatContext } from '../characters/core/characterTypes';
 import type { BiomeArchetype, PlanetDefinition } from '../expansion/contracts';
 import type { OrganicFormId } from '../opening/openingFlow';
 
@@ -159,12 +160,14 @@ export function stepAtbTimers(
   state: AtbCombatState,
   deltaSec: number,
   activeFormId: OrganicFormId,
+  characterCombat?: CharacterCombatContext,
 ): AtbCombatState {
   if (state.status !== 'active') return state;
 
   const formSpeedBonus =
     activeFormId === 'feline' ? 1.32 : activeFormId === 'glider' ? 1.24 : activeFormId === 'armored' ? 0.92 : 1.08;
-  const playerAtb = Math.min(100, state.playerAtb + deltaSec * 36 * formSpeedBonus);
+  const charSpeedMult = characterCombat?.speedBonus ?? 1.0;
+  const playerAtb = Math.min(100, state.playerAtb + deltaSec * 36 * formSpeedBonus * charSpeedMult);
   let enemyAtb = state.enemyAtb + deltaSec * state.enemy.speedRate;
 
   let playerHp = state.playerHp;
@@ -175,8 +178,9 @@ export function stepAtbTimers(
 
   if (enemyAtb >= 100) {
     enemyAtb = 0;
-    const rawDmg = state.enemy.attackPower;
-    const mitigated = defending ? Math.max(3, Math.round(rawDmg * 0.35)) : rawDmg;
+    const armorMitigation = characterCombat?.defenseMitigation ?? 0;
+    const rawDmg = Math.max(2, Math.round(state.enemy.attackPower * (1 - armorMitigation)));
+    const mitigated = defending ? Math.max(2, Math.round(rawDmg * 0.35)) : rawDmg;
     defending = false;
 
     if (playerShield > 0) {
@@ -224,6 +228,7 @@ export function executeAtbPlayerAction(
   state: AtbCombatState,
   action: AtbPlayerAction,
   activeFormId: OrganicFormId,
+  characterCombat?: CharacterCombatContext,
 ): AtbCombatState {
   if (state.status !== 'active') return state;
 
@@ -250,8 +255,10 @@ export function executeAtbPlayerAction(
 
   if (action === 'strike') {
     const move = FORM_ATTACK_LABELS[activeFormId] ?? FORM_ATTACK_LABELS.android;
-    enemyHp = Math.max(0, enemyHp - move.power);
-    combatLog.unshift(`${move.label} causou ${move.power} de dano em ${state.enemy.name}!`);
+    const totalPower = move.power + (characterCombat?.combatPowerBonus ?? 0);
+    const label = characterCombat ? `${characterCombat.attackLabel}` : move.label;
+    enemyHp = Math.max(0, enemyHp - totalPower);
+    combatLog.unshift(`${label} causou ${totalPower} de dano em ${state.enemy.name}!`);
     if (enemyHp <= 0) {
       status = 'victory-combat';
       combatLog.unshift(`Ameaça neutralizada! +${state.enemy.rewardCredits} Cr e +${state.enemy.rewardNanites} Nanites.`);

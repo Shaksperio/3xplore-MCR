@@ -49,9 +49,9 @@ export function generateCivilizationProfile(params: {
   const facilities: CivilizationFacilityKind[] = [];
   const roll = frac(bodyHash, 34n);
 
-  // Gigantes gasosos raramente mantêm ocupação (somente plataforma orbital se economia científica/extrativa)
+  // Gigantes gasosos raramente mantêm ocupação (somente plataforma orbital se economia científica/extrativa e não for Selvagem)
   if (physical.isGasGiant) {
-    const orbitalOutpost = economyType === 'Extração' && roll > 0.72;
+    const orbitalOutpost = preferredEra !== 'Selvagem' && economyType === 'Extração' && roll > 0.72;
     if (orbitalOutpost) {
       facilities.push('transporte-orbital', 'estacao-mineracao');
       return {
@@ -75,6 +75,24 @@ export function generateCivilizationProfile(params: {
         developmentReason: 'Pressão extrema e ausência de crosta sólida inviabilizam colonização superficial.',
         facilities: [],
         techTier: 0,
+      },
+    };
+  }
+
+  if (preferredEra === 'Selvagem') {
+    const ancientRuins = roll > 0.88;
+    if (ancientRuins) facilities.push('ruinas-antigas');
+    return {
+      civilizationEra: 'Selvagem',
+      civilizationProfile: {
+        hasCivilization: false,
+        hasIntelligentLife: false,
+        settlementType: ancientRuins ? 'Ruínas Antigas Abandonadas' : 'Mundo Virgem Sem Civilização',
+        developmentReason: ancientRuins
+          ? 'Vestígios arqueológicos detectados; nenhuma população ativa.'
+          : 'Mundo selvagem preservado sem assentamentos ou colônias ativas.',
+        facilities,
+        techTier: ancientRuins ? 1 : 0,
       },
     };
   }

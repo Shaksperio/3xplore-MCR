@@ -607,8 +607,11 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
         ? Math.round((planetRng.nextFloat() - 0.5) * 18 * branchBias)
         : 0;
 
+    const starMassSolar = sys.starProfile?.massSolar ?? 1.0;
     const distanceAu = Number((0.45 + pIdx * 0.65).toFixed(2));
-    const orbitalPeriodDays = Number((Math.pow(distanceAu, 1.5) * 365.256).toFixed(2));
+    const orbitalPeriodDays = Number(
+      (Math.sqrt(Math.pow(distanceAu, 3) / Math.max(0.08, starMassSolar)) * 365.256).toFixed(2),
+    );
     const orbitalInclinationDeg = Number(((pIdx - 1) * 1.4).toFixed(2));
     const keplerian = {
       semiMajorAxisAu: distanceAu,
@@ -619,7 +622,7 @@ export function buildProceduralUniverse(universeNode?: UniverseGenealogyNode): U
       meanAnomalyEpochDeg: Number((((seed >> 16) % 360)).toFixed(1)),
       orbitalPeriodDays,
     };
-    const orbitMetrics = computeOrbitSummaryMetrics(keplerian, 1.0);
+    const orbitMetrics = computeOrbitSummaryMetrics(keplerian, starMassSolar);
     const gravityG = spec.isMoon ? 0.24 : spec.id === 'planet-001' ? 0.92 : 1.0;
 
     const planet: PlanetDefinition = {

@@ -65,8 +65,10 @@ export function simulateClimate(params: {
     (override?.bondAlbedo ?? clamp(surfaceBaseAlbedo * 0.72 + cloudContribution, 0.06, 0.82)).toFixed(2),
   );
 
+  const effectiveOrbitFluxWm2 =
+    stellarFluxWm2 / Math.sqrt(Math.max(0.05, 1 - Math.min(0.95, eccentricity) ** 2));
   const equilibriumTempK = Number(
-    (override?.equilibriumTempK ?? computeRadiativeEquilibriumTempK(stellarFluxWm2, bondAlbedo)).toFixed(1),
+    (override?.equilibriumTempK ?? computeRadiativeEquilibriumTempK(effectiveOrbitFluxWm2, bondAlbedo)).toFixed(1),
   );
 
   // Calor interno residual importante em gigantes gasosos e luas vulcânicas
@@ -202,7 +204,9 @@ export function evaluateDynamicWeatherAndTempAtDay(
 
   let weather: WeatherState = planet.weather;
   const atm = planet.atmosphere;
-  if (atm && atm.pressureBar >= 0.02) {
+  if (atm && atm.pressureBar < 0.02) {
+    weather = 'clear';
+  } else if (atm && atm.pressureBar >= 0.02) {
     if (atm.precipitationKind === 'Chuva Ácida') {
       weather = orb.trueAnomalyDeg % 180 > 85 ? 'acid_rain' : 'acid_warning';
     } else if (instantTempC <= -18) {
